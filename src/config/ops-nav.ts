@@ -1,7 +1,6 @@
 import type { OpsNavGroup } from "@/components/OpsShell";
 import {
   AlertTriangle,
-  Ambulance,
   Banknote,
   BarChart3,
   Camera,
@@ -12,6 +11,7 @@ import {
   ImagePlus,
   Map,
   MapPin,
+  MessageSquareWarning,
   Pencil,
   Package,
   Percent,
@@ -22,7 +22,7 @@ import {
   ShieldCheck,
   Siren,
   Tent,
-  Truck,
+  TimerReset,
   Upload,
   Users,
   UsersRound,
@@ -61,12 +61,6 @@ export const ADMINISTRATOR_NAV: OpsRoleNav = {
         },
       ],
     },
-    {
-      heading: "Ngày đua",
-      items: [
-        { id: "emergency", label: "Khẩn cấp", href: "/emergency", icon: Siren },
-      ],
-    },
   ],
 };
 
@@ -80,6 +74,8 @@ export const MANAGER_NAV: OpsRoleNav = {
       heading: "Vận hành",
       items: [
         { id: "approvals", label: "Duyệt giải", href: "/approvals", icon: FileCheck },
+        { id: "events", label: "Giải chạy", href: "/events", icon: Flag },
+        { id: "reports", label: "Báo cáo vi phạm", href: "/reports", icon: MessageSquareWarning },
         { id: "payouts", label: "Giải ngân", href: "/payouts", icon: Banknote },
         {
           id: "refund-claims",
@@ -233,6 +229,12 @@ export const RACE_STAFF_NAV: OpsRoleNav = {
           href: "/cutoff",
           icon: Clock,
         },
+        {
+          id: "timing-reports",
+          label: "Báo lỗi thời gian",
+          href: "/timing-reports",
+          icon: TimerReset,
+        },
       ],
     },
     {
@@ -243,18 +245,6 @@ export const RACE_STAFF_NAV: OpsRoleNav = {
           label: "Trạm tiếp tế",
           href: "/inventory",
           icon: Tent,
-        },
-        {
-          id: "contingency",
-          label: "Phương án dự phòng",
-          href: "/contingency",
-          icon: Ambulance,
-        },
-        {
-          id: "broom",
-          label: "Xe quét đường",
-          href: "/broom",
-          icon: Truck,
         },
       ],
     },

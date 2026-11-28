@@ -7,7 +7,41 @@ export type CheckInRequest = {
   eventId: string;
   bib?: string;
   qrPayload?: string;
+  /** Số CCCD / giấy tờ VĐV khai khi đăng ký. Chỉ tra được khi online. */
+  idNumber?: string;
+  /** Người nhận kit hộ: cần cả họ tên và CCCD. */
+  proxyName?: string;
+  proxyIdNumber?: string;
+  /** Lý do phát kit ngoài giờ nhận kit (khi API trả code KIT_OUTSIDE_WINDOW). */
+  outsideWindowReason?: string;
+  /** Giờ quét thật của lượt đồng bộ offline. */
+  capturedAtUtc?: string;
 };
+
+/** API trả code này khi staff phát kit ngoài khung giờ mà chưa nhập lý do. */
+export const KIT_OUTSIDE_WINDOW = "KIT_OUTSIDE_WINDOW";
+
+export class CheckInError extends Error {
+  constructor(message: string, public readonly code?: string) {
+    super(message);
+    this.name = "CheckInError";
+  }
+}
+
+export type KitPickupInfo = {
+  opensAtUtc: string | null;
+  closesAtUtc: string | null;
+  /** "yyyy-MM-ddTHH:mm" giờ Việt Nam. */
+  opensAtLocal: string | null;
+  closesAtLocal: string | null;
+  location: string | null;
+  isDefault: boolean;
+};
+
+/** GET /api/v1/event/{eventId}/kit-pickup — giờ & địa điểm nhận kit (staff Active được xem). */
+export async function getKitPickup(eventId: string): Promise<KitPickupInfo> {
+  return (await api.get(`${EVENT_API}/${encodeURIComponent(eventId)}/kit-pickup`)) as KitPickupInfo;
+}
 
 export type CheckInResult = {
   registrationId: string;
@@ -19,6 +53,14 @@ export type CheckInResult = {
   alreadyCheckedIn: boolean;
   distanceLabel?: string | null;
   distanceKm?: number | null;
+  shirtType?: string | null;
+  shirtSize?: string | null;
+  shirtColor?: string | null;
+  proxyName?: string | null;
+  /** 4 số cuối CCCD người nhận hộ. */
+  proxyIdNumberLast4?: string | null;
+  outsideWindow?: boolean;
+  outsideWindowReason?: string | null;
 };
 
 export type StaffAssignmentDto = {
@@ -48,7 +90,9 @@ export async function checkInRegistration(
   try {
     return (await api.post(`${EVENT_API}/check-in`, body)) as CheckInResult;
   } catch (e) {
-    throw new Error(getApiErrorMessage(e, "Check-in thất bại."));
+    const data = (e as { response?: { data?: { code?: unknown } } })?.response?.data;
+    const code = data && typeof data.code === "string" ? data.code : undefined;
+    throw new CheckInError(getApiErrorMessage(e, "Check-in thất bại."), code);
   }
 }
 

@@ -17,6 +17,7 @@ import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import {
   approveDispute,
   getPhotographerPhotoDetail,
+  isRemovalRequest,
   listOpenEventDisputes,
   primaryBib,
   rejectDispute,
@@ -92,10 +93,11 @@ export default function PhotographerRequestsPage() {
 
   const onApprove = async (id: string) => {
     if (!eventId) return;
+    const removal = items.some((d) => d.id === id && isRemovalRequest(d));
     setActingId(id);
     try {
       await approveDispute(eventId, id);
-      toastSuccess("Đã duyệt — ảnh vào hàng Sửa BIB.");
+      toastSuccess(removal ? "Đã gỡ ảnh khỏi thư viện công khai." : "Đã duyệt — ảnh vào hàng Sửa BIB.");
       setPreview((cur) => (cur?.id === id ? null : cur));
       await refresh(eventId);
     } catch (e) {
@@ -210,6 +212,11 @@ export default function PhotographerRequestsPage() {
                       <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
+                            {isRemovalRequest(d) ? (
+                              <span className="mb-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                                Yêu cầu gỡ ảnh
+                              </span>
+                            ) : null}
                             <p className="text-xs font-semibold text-slate-500">
                               BIB gắn:{" "}
                               <span className="font-mono font-bold text-rose-600">
@@ -252,7 +259,7 @@ export default function PhotographerRequestsPage() {
                               ) : (
                                 <Check className="h-3.5 w-3.5" />
                               )}
-                              Duyệt
+                              {isRemovalRequest(d) ? "Duyệt gỡ ảnh" : "Duyệt"}
                             </button>
                           </div>
                         </div>
@@ -341,7 +348,7 @@ function DisputePreviewPanel({
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-cyan-600">
-              Khiếu nại ảnh
+              {isRemovalRequest(row) ? "Yêu cầu gỡ ảnh" : "Khiếu nại ảnh"}
             </p>
             <h2
               id="dispute-preview-title"
@@ -351,8 +358,9 @@ function DisputePreviewPanel({
               {photo?.status ? ` · ${statusLabel(photo.status)}` : ""}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Duyệt → ảnh vào hàng Sửa BIB. Từ chối → runner nhận lý do. Zoom ảnh
-              để kiểm tra trước khi quyết.
+              {isRemovalRequest(row)
+                ? "Duyệt → ảnh bị ẩn hoàn toàn khỏi tìm kiếm công khai. Từ chối → ảnh hiển thị lại, runner nhận lý do."
+                : "Duyệt → ảnh vào hàng Sửa BIB. Từ chối → runner nhận lý do. Zoom ảnh để kiểm tra trước khi quyết."}
             </p>
           </div>
           <button
@@ -421,7 +429,7 @@ function DisputePreviewPanel({
                 ) : (
                   <Check className="h-4 w-4" />
                 )}
-                Duyệt → sửa BIB
+                {isRemovalRequest(row) ? "Duyệt → gỡ ảnh" : "Duyệt → sửa BIB"}
               </button>
               <button
                 type="button"

@@ -11,14 +11,15 @@ export const ROLE_PREFIX: Record<string, string> = {
 
 export const ROLE_ROUTES: Record<string, string[]> = {
   // finance/settings/refund-claims: bookmark cũ redirect → /users (ops finance ở Manager).
-  ADMIN: ["users", "finance", "settings", "audit", "refund-claims", "emergency"],
+  // Admin chỉ theo dõi: tài khoản, nhật ký, tổng quan. Giải chạy / đình chỉ / báo cáo vi phạm thuộc Manager.
+  ADMIN: ["users", "finance", "settings", "audit", "refund-claims"],
   MANAGER: [
-    "approvals", "payouts", "refund-claims", "package-durations", "package-capacities", "promos",
+    "approvals", "events", "reports", "payouts", "refund-claims", "package-durations", "package-capacities", "promos",
     "reconciliation", "stats",
   ],
   RACE_STAFF: [
     "checkpoint", "map", "map-demo", "scanner", "manual", "issues", "status", "emergency", "medical",
-    "cutoff", "inventory", "contingency", "broom", "timeline",
+    "cutoff", "inventory", "timeline", "timing-reports",
   ],
   PHOTOGRAPHER: [
     "assignments", "upload", "ocr", "corrections", "analytics", "publish", "requests",

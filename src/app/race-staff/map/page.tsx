@@ -49,6 +49,10 @@ export default function RaceStaffMapPage() {
   );
 }
 
+/** Race-staff assigned to duty "Xe chốt đoàn" (broom wagon) — station id set by the organizer's staff page. */
+const BROOM_STATION_ID = "duty:broom";
+const BROOM_LABEL = "Xe chốt đoàn";
+
 function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto }) {
   const currentUserId = useAuthStore((state) => state.user?.id);
   const [event, setEvent] = useState<CoordinatorMapEventDto | null>(null);
@@ -69,8 +73,10 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
     id: person.userId,
     name: person.userId === currentUserId ? `${person.name} (tôi)` : person.name,
     role: person.roles.map((role) => role === "photographer" ? "Photographer" : "Race-staff").join(" · "),
+    kind: person.stations.some(({ id }) => id === BROOM_STATION_ID) ? "broom" as const : "staff" as const,
     station: person.stations.map(({ id, label }) => {
       if (id === "duty:float") return "Di động";
+      if (id === BROOM_STATION_ID) return BROOM_LABEL;
       if (label) return label;
       return id.startsWith("map:") ? `Checkpoint ${id.split(":").slice(2).join(":")}` : id;
     }).join(" · ") || "Chưa được phân trạm",
@@ -263,7 +269,7 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
                               <span className="block break-words text-sm font-semibold text-foreground">{person.name}</span>
                               <span className="block break-words text-xs text-muted-foreground">{person.role} · {person.station}</span>
                             </span>
-                            <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <MapPin className={`size-4 shrink-0 ${person.kind === "broom" ? "text-amber-500" : "text-muted-foreground"}`} aria-hidden="true" />
                           </button>
                         </li>
                       ))}

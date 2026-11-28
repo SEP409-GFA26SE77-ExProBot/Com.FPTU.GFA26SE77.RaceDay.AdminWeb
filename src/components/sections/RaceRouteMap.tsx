@@ -39,6 +39,8 @@ export type LiveMapMarker = Coordinate & {
   name: string;
   role: string;
   station: string;
+  /** "broom" = Race-staff on duty "Xe chốt đoàn"; drawn with its own icon. */
+  kind?: "staff" | "broom";
 };
 
 // ─── Dynamic import (SSR‑safe) ──────────────────────────────────────────────

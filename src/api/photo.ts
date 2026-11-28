@@ -149,7 +149,11 @@ export type PhotoDisputeDto = {
   reviewNote?: string | null;
   createdAtUtc: string;
   reviewedAtUtc?: string | null;
+  /** "wrong-tag" (gắn sai BIB) | "removal" (VĐV yêu cầu gỡ ảnh — duyệt = ẩn cả ảnh). */
+  kind?: string;
 };
+
+export const isRemovalRequest = (d: Pick<PhotoDisputeDto, "kind">) => d.kind === "removal";
 
 function asPaged(data: unknown): PagedPhotosDto {
   const d = data as Partial<PagedPhotosDto> | null;
