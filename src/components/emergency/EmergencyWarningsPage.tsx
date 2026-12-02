@@ -1,11 +1,10 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
-  History,
   Loader2,
   MapPin,
   Radio,
@@ -53,7 +52,11 @@ const STATUS_FILTERS: { value: CutoffWarningStatusFilter; label: string }[] = [
 const PAGE_SIZE = 50;
 const COLUMN_COUNT = 9;
 
-export default function EmergencyWarningsPage() {
+/**
+ * Cut-off warnings list. Shown as the «Cut-off» tab of the Thông báo page (`embedded`): no page header,
+ * no count tiles.
+ */
+export default function EmergencyWarningsPage({ embedded = false }: { embedded?: boolean }) {
   const [eventId, setEventId] = useState("");
   const [status, setStatus] = useState<CutoffWarningStatusFilter>("Active");
   const [searchInput, setSearchInput] = useState("");
@@ -115,10 +118,6 @@ export default function EmergencyWarningsPage() {
     apply();
   }, []);
 
-  const totalActive = useMemo(
-    () => (data?.events ?? []).filter((e) => !eventId || e.eventId === eventId).reduce((sum, e) => sum + e.activeCount, 0),
-    [data, eventId],
-  );
   const pageCount = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   const onDismissed = (updated: CutoffWarning) => {
@@ -134,9 +133,9 @@ export default function EmergencyWarningsPage() {
     setReload((x) => x + 1);
   };
 
-  return (
-    <RouteTab tab="emergency">
+  const body = (
       <div className="space-y-5" lang="vi">
+        {!embedded && (
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-wider text-rose-600">An toàn ngày đua</p>
@@ -160,27 +159,7 @@ export default function EmergencyWarningsPage() {
             </Button>
           </div>
         </header>
-
-        <section aria-label="Tổng quan" className="grid gap-3 sm:grid-cols-3">
-          <SummaryTile
-            icon={AlertTriangle}
-            tone="rose"
-            label="VĐV đang bị cảnh báo"
-            value={data ? String(totalActive) : "—"}
-          />
-          <SummaryTile
-            icon={MapPin}
-            tone="amber"
-            label="Giải đang theo dõi"
-            value={data ? String(data.events.length) : "—"}
-          />
-          <SummaryTile
-            icon={History}
-            tone="slate"
-            label={`Kết quả lọc: ${STATUS_FILTERS.find((s) => s.value === status)?.label.toLowerCase() ?? ""}`}
-            value={data ? String(data.total) : "—"}
-          />
-        </section>
+        )}
 
         <section aria-label="Bộ lọc" className="flex flex-col gap-3 rounded-xl border bg-card p-3 xl:flex-row xl:items-center">
           <div role="radiogroup" aria-label="Trạng thái cảnh báo" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1 xl:shrink-0 xl:flex-nowrap">
@@ -210,7 +189,7 @@ export default function EmergencyWarningsPage() {
             <option value="">Tất cả giải của tôi</option>
             {(data?.events ?? []).map((e) => (
               <option key={e.eventId} value={e.eventId}>
-                {e.eventName}{e.activeCount ? ` (${e.activeCount} đang cảnh báo)` : ""}
+                {e.eventName}
               </option>
             ))}
           </select>
@@ -297,7 +276,7 @@ export default function EmergencyWarningsPage() {
           </Table>
           {data && data.total > data.pageSize && (
             <nav aria-label="Phân trang" className="flex items-center justify-between border-t px-4 py-2 text-sm">
-              <span className="text-muted-foreground">Trang {page}/{pageCount} · {data.total} cảnh báo</span>
+              <span className="text-muted-foreground">Trang {page}/{pageCount}</span>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" disabled={page <= 1 || loading} onClick={() => changeFilter(() => setPage((p) => p - 1))}>Trước</Button>
                 <Button size="sm" variant="outline" disabled={page >= pageCount || loading} onClick={() => changeFilter(() => setPage((p) => p + 1))}>Sau</Button>
@@ -306,9 +285,28 @@ export default function EmergencyWarningsPage() {
           )}
         </section>
       </div>
+  );
 
+  const dialogs = (
+    <>
       <PassagesDialog warning={passagesFor} onClose={() => setPassagesFor(null)} />
       <DismissDialog warning={dismissing} onClose={() => setDismissing(null)} onDismissed={onDismissed} />
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <>
+        {body}
+        {dialogs}
+      </>
+    );
+  }
+
+  return (
+    <RouteTab tab="emergency">
+      {body}
+      {dialogs}
     </RouteTab>
   );
 }
@@ -664,7 +662,7 @@ function DismissForm({
   );
 }
 
-function LiveIndicator({ connected }: { connected: boolean }) {
+export function LiveIndicator({ connected }: { connected: boolean }) {
   return (
     <span
       role="status"
@@ -676,35 +674,6 @@ function LiveIndicator({ connected }: { connected: boolean }) {
       <Radio className={cn("size-3.5", connected && "animate-pulse")} aria-hidden="true" />
       {connected ? "Trực tiếp" : "Đang kết nối lại…"}
     </span>
-  );
-}
-
-function SummaryTile({
-  icon: Icon,
-  tone,
-  label,
-  value,
-}: {
-  icon: typeof AlertTriangle;
-  tone: "rose" | "amber" | "slate";
-  label: string;
-  value: string;
-}) {
-  const tones = {
-    rose: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
-    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-    slate: "bg-muted text-muted-foreground",
-  };
-  return (
-    <div className="flex items-center gap-3 rounded-xl border bg-card p-4">
-      <div className={cn("flex size-10 items-center justify-center rounded-lg", tones[tone])}>
-        <Icon className="size-5" aria-hidden="true" />
-      </div>
-      <div>
-        <p className="text-2xl font-bold leading-none">{value}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{label}</p>
-      </div>
-    </div>
   );
 }
 

@@ -20,7 +20,7 @@ import {
   ScanSearch,
   Scale,
   ShieldCheck,
-  Siren,
+  Bell,
   Tent,
   TimerReset,
   Upload,
@@ -212,10 +212,10 @@ export const RACE_STAFF_NAV: OpsRoleNav = {
           icon: Map,
         },
         {
-          id: "emergency",
-          label: "Khẩn cấp",
-          href: "/emergency",
-          icon: Siren,
+          id: "notifications",
+          label: "Thông báo",
+          href: "/notifications",
+          icon: Bell,
         },
         {
           id: "timeline",
