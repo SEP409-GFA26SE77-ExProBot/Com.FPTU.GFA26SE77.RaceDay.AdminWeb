@@ -1,6 +1,12 @@
-import { redirect } from "next/navigation";
+"use client";
 
-/** Tài chính Admin đã gỡ — ops ở Manager (/payouts, /refund-claims). */
-export default function AdministratorFinanceRedirectPage() {
-  redirect("/users");
+import { RouteTab } from "@/context/ActiveTabContext";
+import PaymentReconciliationSettlementPanel from "@/components/finance/PaymentReconciliationSettlementPanel";
+
+export default function AdministratorFinancePage() {
+  return (
+    <RouteTab tab="finance">
+      <PaymentReconciliationSettlementPanel scope="admin" />
+    </RouteTab>
+  );
 }

@@ -109,6 +109,7 @@ function renderNavIcon(id: string, color: string, isActive: boolean) {
     case "users":
       return <Users {...iconProps} />;
     case "reconciliation":
+    case "payment-reconciliation":
       return <Scale {...iconProps} />;
     case "audit":
       return <ShieldCheck {...iconProps} />;

@@ -86,7 +86,7 @@ export function discardReasonLabel(reason?: string | null): string {
     .split(/[,;|]/)
     .map((p) => mapOneDiscardCode(p))
     .filter(Boolean);
-  let unique = [...new Set(parts)];
+  const unique = [...new Set(parts)];
   if (!unique.length) return "Đã loại";
 
   const priority = [
@@ -137,6 +137,77 @@ export type BulkUploadResultDto = {
 
 export type ProcessPhotosResultDto = {
   queuedCount: number;
+  failedRetriedCount?: number;
+  reclaimedStuckCount?: number;
+  remainingPendingCount?: number;
+  activeQueueCount?: number;
+};
+
+export type PhotoConfidenceBucketDto = {
+  bucket: string;
+  label: string;
+  count: number;
+};
+
+export type PhotoHourlyPointDto = {
+  hourLabel: string;
+  matched: number;
+  review: number;
+  discarded: number;
+  failed: number;
+};
+
+export type PhotoZoneStatDto = {
+  zone: string;
+  total: number;
+  matched: number;
+  published: number;
+  review: number;
+  failed: number;
+  discarded: number;
+};
+
+export type PhotoReasonCountDto = {
+  code: string;
+  count: number;
+};
+
+export type PhotoAnalyticsDto = {
+  totalPhotos: number;
+  pending: number;
+  queued: number;
+  processing: number;
+  stuckProcessing: number;
+  failed: number;
+  matched: number;
+  manualCorrected: number;
+  needsReview: number;
+  runnerReported: number;
+  discarded: number;
+  readyToPublish: number;
+  published: number;
+  openDisputes: number;
+  approvedDisputes: number;
+  rejectedDisputes: number;
+  openWrongTagDisputes: number;
+  openRemovalDisputes: number;
+  totalStorageBytes: number;
+  avgSizeBytes: number;
+  avgProcessingSeconds: number;
+  p50ProcessingSeconds: number;
+  p95ProcessingSeconds: number;
+  avgOcrConfidence: number;
+  ocrTagCount: number;
+  manualTagCount: number;
+  lastHourProcessed: number;
+  last24HoursProcessed: number;
+  workerMaxParallel: number;
+  thresholdAuto: number;
+  thresholdReviewMin: number;
+  confidenceHistogram: PhotoConfidenceBucketDto[];
+  hourlyThroughput: PhotoHourlyPointDto[];
+  zoneBreakdown: PhotoZoneStatDto[];
+  topDiscardReasons: PhotoReasonCountDto[];
 };
 
 export type PhotoDisputeDto = {
@@ -295,6 +366,7 @@ export async function listPhotographerPhotos(
   bucket:
     | "pending"
     | "queue"
+    | "failed"
     | "matched"
     | "ready"
     | "published"
@@ -312,6 +384,30 @@ export async function listPhotographerPhotos(
   } catch (e) {
     throw new Error(getApiErrorMessage(e, "Không tải được danh sách ảnh."));
   }
+}
+
+export async function getPhotographerPhotoAnalytics(
+  eventId: string
+): Promise<PhotoAnalyticsDto> {
+  try {
+    return (await api.get(
+      `${PHOTO_API}/photographer/events/${eventId}/analytics`
+    )) as PhotoAnalyticsDto;
+  } catch (e) {
+    throw new Error(getApiErrorMessage(e, "Không tải được thống kê ảnh."));
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val >= 10 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`;
 }
 
 /** Publish ảnh đã khớp → runner search được. allReady hoặc photoIds. */
@@ -333,11 +429,17 @@ export async function publishPhotos(
 }
 
 export async function processPendingPhotos(
-  eventId: string
+  eventId: string,
+  opts?: { mode?: "all" | "failed"; reclaimStuck?: boolean }
 ): Promise<ProcessPhotosResultDto> {
   try {
+    const params: Record<string, string | boolean> = {};
+    if (opts?.mode) params.mode = opts.mode;
+    if (opts?.reclaimStuck) params.reclaimStuck = true;
     return (await api.post(
-      `${PHOTO_API}/photographer/events/${eventId}/photos/process`
+      `${PHOTO_API}/photographer/events/${eventId}/photos/process`,
+      undefined,
+      { params }
     )) as ProcessPhotosResultDto;
   } catch (e) {
     throw new Error(getApiErrorMessage(e, "Không enqueue OCR được."));
