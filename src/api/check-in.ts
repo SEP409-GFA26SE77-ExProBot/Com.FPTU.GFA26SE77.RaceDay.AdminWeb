@@ -61,6 +61,8 @@ export type CheckInResult = {
   proxyIdNumberLast4?: string | null;
   outsideWindow?: boolean;
   outsideWindowReason?: string | null;
+  /** Có khi staff đã bấm «Xác nhận đã nhận kit». */
+  kitCollectedAtUtc?: string | null;
 };
 
 export type StaffAssignmentDto = {
@@ -105,7 +107,29 @@ export type CheckInListItem = {
   checkedInAtUtc?: string | null;
   distanceLabel?: string | null;
   distanceKm?: number | null;
+  raceStatus?: string;
+  kitCollectedAtUtc?: string | null;
+  /** VĐV bấm «Chưa nhận kit» trên UserWeb. */
+  kitNotReceivedReportedAtUtc?: string | null;
 };
+
+export type KitConfirmation = {
+  registrationId: string;
+  bibNumber: string;
+  fullName: string;
+  kitCollectedAtUtc: string;
+  alreadyConfirmed: boolean;
+  proxyName?: string | null;
+};
+
+/** POST /api/v1/event/check-in/{registrationId}/kit?eventId= — bước 2 sau check-in. */
+export async function confirmKitCollected(eventId: string, registrationId: string): Promise<KitConfirmation> {
+  return (await api.post(
+    `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit`,
+    null,
+    { params: { eventId } }
+  )) as KitConfirmation;
+}
 
 /** GET /api/v1/event/check-ins?eventId= */
 export async function listEventCheckIns(

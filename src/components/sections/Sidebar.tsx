@@ -16,6 +16,7 @@ import {
   Map,
   HeartPulse,
   Siren,
+  Bell,
   Timer,
   Layers,
   FileCheck,
@@ -92,6 +93,8 @@ function renderNavIcon(id: string, color: string, isActive: boolean) {
       return <HeartPulse {...iconProps} />;
     case "emergency":
       return <Siren {...iconProps} />;
+    case "notifications":
+      return <Bell {...iconProps} />;
     case "cutoff":
       return <Timer {...iconProps} />;
     case "inventory":
