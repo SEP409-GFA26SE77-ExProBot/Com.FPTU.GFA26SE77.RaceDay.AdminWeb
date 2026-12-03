@@ -27,21 +27,21 @@ export function TaskProgressBar({
   const pct = Math.max(0, Math.min(100, Math.round(percent)));
 
   return (
-    <div className="rounded-2xl border border-emerald-200/80 bg-white/95 px-4 py-3 backdrop-blur-md">
+    <div className="rounded-2xl border border-border bg-card/95 px-4 py-3 text-card-foreground backdrop-blur-md">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-extrabold text-emerald-900">{label}</p>
-        <p className="text-xs font-bold tabular-nums text-emerald-700">
+        <p className="text-sm font-extrabold text-foreground">{label}</p>
+        <p className="text-xs font-bold tabular-nums text-cyan-600 dark:text-cyan-400">
           {pct}% · {formatEta(etaSeconds)}
         </p>
       </div>
-      <div className="h-2.5 overflow-hidden rounded-full bg-emerald-100">
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
         <div
-          className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-[width] duration-300 ease-out"
+          className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-[width] duration-300 ease-out"
           style={{ width: `${pct}%` }}
         />
       </div>
       {detail ? (
-        <p className="mt-2 text-xs leading-snug text-emerald-800/80">{detail}</p>
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">{detail}</p>
       ) : null}
     </div>
   );

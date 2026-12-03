@@ -386,7 +386,7 @@ function PhotographerJobDockPortal() {
       className="pointer-events-none fixed bottom-5 right-5 z-[10050] w-[min(100vw-2rem,22rem)] sm:bottom-6 sm:right-6"
       aria-live="polite"
     >
-      <div className="pointer-events-auto rounded-2xl shadow-xl shadow-emerald-900/15 ring-1 ring-emerald-200/70">
+      <div className="pointer-events-auto overflow-hidden rounded-2xl border border-cyan-500/30 bg-card shadow-xl">
         <TaskProgressBar
           label={job.label}
           percent={job.percent}
@@ -394,18 +394,18 @@ function PhotographerJobDockPortal() {
           detail={job.detail}
         />
         {job.kind === "ocr" && job.stalled ? (
-          <div className="flex items-center justify-end gap-2 rounded-b-2xl border-t border-amber-200 bg-amber-50/95 px-3 py-1.5 text-[11px]">
+          <div className="flex items-center justify-end gap-3 border-t border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px]">
             <button
               type="button"
               onClick={() => void resyncOcr(job.eventId)}
-              className="font-bold text-amber-900 hover:underline"
+              className="font-bold text-amber-700 hover:underline dark:text-amber-300"
             >
               Đồng bộ BE
             </button>
             <button
               type="button"
               onClick={resetOcrDock}
-              className="font-semibold text-slate-600 hover:underline"
+              className="font-semibold text-muted-foreground hover:text-foreground hover:underline"
             >
               Ẩn
             </button>

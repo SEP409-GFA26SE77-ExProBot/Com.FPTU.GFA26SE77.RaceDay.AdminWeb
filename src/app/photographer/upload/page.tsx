@@ -1,37 +1,44 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, Loader2, Upload } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ImagePlus, Loader2, MapPin, Upload } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
 import {
-  PhotoPager,
-  PAGE_SIZE,
-} from "@/components/photographer/PhotoPager";
+  PhotographerPageHeader,
+  PhotoStatusBadge,
+} from "@/components/photographer/PhotographerChrome";
+import { PhotoPager, PAGE_SIZE } from "@/components/photographer/PhotoPager";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/button";
 import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import { usePhotographerJob } from "@/context/PhotographerJobContext";
 import {
   bulkUploadPhotos,
   listPhotographerPhotos,
   primaryBib,
-  statusLabel,
   type PhotoListItemDto,
 } from "@/api/photo";
 import { mediaOpenUrl } from "@/lib/media-url";
 import { toastError, toastInfo, toastSuccess, toastWarn } from "@/lib/toast";
 import { setNavBlocker } from "@/lib/nav-guard";
+import { cn } from "@/lib/utils";
 
-const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
+const ACCEPT = "image/jpeg,image/png,image/webp";
+const ALLOWED_MIME = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+]);
+const ALLOWED_EXT = /\.(jpe?g|png|webp)$/i;
 const MAX_BYTES = 25 * 1024 * 1024;
 
-function statusTone(status: string) {
-  if (status === "matched" || status === "manual_corrected")
-    return "bg-emerald-50 text-emerald-700 border-emerald-200";
-  if (status === "processing" || status === "queued")
-    return "bg-amber-50 text-amber-800 border-amber-200";
-  if (status === "failed" || status === "discarded")
-    return "bg-rose-50 text-rose-700 border-rose-200";
-  return "bg-slate-50 text-slate-600 border-slate-200";
+function isSupportedImageFile(file: File): boolean {
+  const mime = (file.type || "").toLowerCase();
+  if (mime) return ALLOWED_MIME.has(mime);
+  return ALLOWED_EXT.test(file.name);
 }
 
 export default function PhotographerUploadPage() {
@@ -46,7 +53,6 @@ export default function PhotographerUploadPage() {
   const [page, setPage] = useState(1);
   const [loadingList, setLoadingList] = useState(false);
 
-  /** Zone gắn ảnh = vị trí Organizer đã assign (stationLabel). Không đổi assignment. */
   const assignedZone = assignment?.stationLabel?.trim() || "";
 
   const loadList = useCallback(async (eid: string, p: number) => {
@@ -69,10 +75,23 @@ export default function PhotographerUploadPage() {
   }, []);
 
   useEffect(() => {
-    if (eventId) void loadList(eventId, page);
-  }, [eventId, page, loadList]);
+    if (!eventId) return;
+    let cancelled = false;
+    listPhotographerPhotos(eventId, "pending", page, PAGE_SIZE)
+      .then((res) => {
+        if (cancelled) return;
+        setItems(res.items);
+        setTotal(res.total);
+        setPage(res.page);
+      })
+      .catch((e) => {
+        if (!cancelled) toastError(e, "Không tải danh sách pending.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId, page]);
 
-  // Block SPA nav + warn on tab close — leave mid-upload can abort/fail request
   useEffect(() => {
     setNavBlocker(() =>
       busy
@@ -104,11 +123,21 @@ export default function PhotographerUploadPage() {
     const list = Array.from(files).filter((f) => f.size > 0);
     if (!list.length) return;
 
-    const tooBig = list.filter((f) => f.size > MAX_BYTES);
+    const unsupported = list.filter((f) => !isSupportedImageFile(f));
+    if (unsupported.length) {
+      toastWarn(
+        `${unsupported.length} file sai định dạng (chỉ nhận JPG/PNG/WebP — ảnh HEIC/RAW cần chuyển sang JPG trước): ${unsupported
+          .slice(0, 3)
+          .map((f) => f.name)
+          .join(", ")}${unsupported.length > 3 ? "…" : ""}`
+      );
+    }
+    const formatOk = list.filter(isSupportedImageFile);
+    const tooBig = formatOk.filter((f) => f.size > MAX_BYTES);
     if (tooBig.length) {
       toastWarn(`${tooBig.length} file vượt 25MB — bỏ qua các file đó.`);
     }
-    const ok = list.filter((f) => f.size <= MAX_BYTES);
+    const ok = formatOk.filter((f) => f.size <= MAX_BYTES);
     if (!ok.length) return;
 
     setBusy(true);
@@ -150,6 +179,14 @@ export default function PhotographerUploadPage() {
         `Đã nhận ${res.accepted} ảnh` +
           (res.skippedDuplicate ? ` · bỏ trùng ${res.skippedDuplicate}` : "")
       );
+      if (res.failedFiles?.length) {
+        toastWarn(
+          `${res.failedFiles.length} ảnh tải lên lỗi: ${res.failedFiles
+            .slice(0, 3)
+            .map((f) => f.name)
+            .join(", ")}${res.failedFiles.length > 3 ? "…" : ""}`
+        );
+      }
       setPage(1);
       await loadList(eventId, 1);
     } catch (e) {
@@ -163,17 +200,25 @@ export default function PhotographerUploadPage() {
 
   return (
     <RouteTab tab="upload">
-      <div className="mx-auto max-w-5xl space-y-5 px-1 py-2 animate-slide-up">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">
-            <Upload className="h-7 w-7 text-cyan-500" />
-            Tải ảnh lên
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Bulk upload vào giải được Organizer gán. Ảnh vào hàng pending rồi
-            enqueue OCR. Không chuyển mục khi đang upload — request sẽ fail.
-          </p>
-        </div>
+      <div className="mx-auto max-w-6xl space-y-5 px-1 py-2 animate-slide-up">
+        <PhotographerPageHeader
+          icon={Upload}
+          title="Tải ảnh lên"
+          description="Bulk upload vào giải được Organizer phân công. Ảnh vào hàng pending rồi chạy nhận diện BIB."
+          actions={
+            total > 0 ? (
+              <Button
+                asChild
+                className="min-h-11 bg-cyan-600 text-white hover:bg-cyan-500"
+              >
+                <Link href="/photographer/ocr?tab=pending">
+                  Sang nhận diện BIB ({total})
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
+            ) : null
+          }
+        />
 
         <AssignmentBanner
           assignment={assignment}
@@ -185,7 +230,10 @@ export default function PhotographerUploadPage() {
           }}
         />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        <section
+          aria-label="Khu vực chọn và tải ảnh"
+          className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+        >
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -200,33 +248,46 @@ export default function PhotographerUploadPage() {
               }
             }}
             onClick={() => eventId && !busy && inputRef.current?.click()}
-            className={`cursor-pointer rounded-2xl border-2 border-dashed px-6 py-12 text-center transition ${
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && eventId && !busy) {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            className={cn(
+              "cursor-pointer rounded-2xl border-2 border-dashed px-6 py-12 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
               dragOver
-                ? "border-cyan-400 bg-cyan-50"
-                : "border-cyan-200/70 bg-gradient-to-b from-cyan-50/40 to-white hover:border-cyan-300"
-            } ${!eventId || busy ? "pointer-events-none opacity-60" : ""}`}
+                ? "border-cyan-500 bg-cyan-500/10"
+                : "border-cyan-500/30 bg-muted/30 hover:border-cyan-500/60 hover:bg-muted/50",
+              (!eventId || busy) && "pointer-events-none opacity-60"
+            )}
           >
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-cyan-500/10 text-cyan-600">
+            <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
               {busy ? (
-                <Loader2 className="h-7 w-7 animate-spin" />
+                <Loader2 className="size-7 animate-spin" />
               ) : (
-                <ImagePlus className="h-7 w-7" />
+                <ImagePlus className="size-7" />
               )}
             </div>
-            <p className="text-base font-bold text-slate-900">
+            <p className="text-base font-bold text-foreground">
               {busy ? "Đang tải lên…" : "Kéo thả ảnh hoặc bấm để chọn"}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
-              JPG / PNG / WEBP · tối đa 25MB/file · ≤500 ảnh/lần (chia lô tự động)
+            <p className="mt-1 text-xs text-muted-foreground">
+              JPG / PNG / WEBP · tối đa 25MB/file · ≤500 ảnh/lần (chia lô tự động
+              &amp; lọc trùng SHA-256)
             </p>
             {assignedZone ? (
-              <p className="mx-auto mt-3 inline-flex max-w-full items-center rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-[11px] font-bold text-cyan-800">
-                Zone ảnh:{" "}
-                <span className="ml-1 truncate font-semibold">{assignedZone}</span>
-              </p>
+              <div className="mt-3 flex justify-center">
+                <Badge variant="cyan" className="gap-1 px-3 py-1">
+                  <MapPin className="size-3" />
+                  Zone ảnh: {assignedZone}
+                </Badge>
+              </div>
             ) : eventId ? (
-              <p className="mt-3 text-[11px] font-medium text-amber-700">
-                Chưa gán khu vực — ảnh upload không gắn zone (Organizer có thể
+              <p className="mt-3 text-xs font-medium text-amber-600 dark:text-amber-400">
+                Chưa gán khu vực — ảnh upload sẽ không gắn zone (Organizer có thể
                 gán station sau).
               </p>
             ) : null}
@@ -241,26 +302,31 @@ export default function PhotographerUploadPage() {
               }}
             />
           </div>
-        </div>
+        </section>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+        <section
+          aria-label="Danh sách ảnh vừa tải lên"
+          className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+        >
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-extrabold text-slate-900">
-              Hàng chờ OCR
-              <span className="ml-2 font-semibold text-slate-400">{total}</span>
+            <h2 className="text-sm font-extrabold text-foreground">
+              Hàng chờ OCR{" "}
+              <span className="ml-1 font-semibold tabular-nums text-muted-foreground">
+                ({total.toLocaleString("vi-VN")})
+              </span>
             </h2>
             {loadingList ? (
-              <Loader2 className="h-4 w-4 animate-spin text-cyan-500" />
+              <Loader2 className="size-4 animate-spin text-cyan-600 dark:text-cyan-400" />
             ) : null}
           </div>
 
           {!items.length ? (
-            <p className="rounded-xl bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">
-              Chưa có ảnh pending. Upload để bắt đầu.
+            <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-8 text-center text-sm text-muted-foreground">
+              Chưa có ảnh pending. Kéo thả hoặc chọn ảnh để bắt đầu.
             </p>
           ) : (
             <>
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-border">
                 {items.map((p) => (
                   <li
                     key={p.id}
@@ -270,7 +336,7 @@ export default function PhotographerUploadPage() {
                       href={mediaOpenUrl(p.url)}
                       target="_blank"
                       rel="noreferrer"
-                      className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
+                      className="size-14 shrink-0 overflow-hidden rounded-xl border border-border bg-muted"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -280,19 +346,15 @@ export default function PhotographerUploadPage() {
                       />
                     </a>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-xs text-slate-500">
-                        {p.id.slice(0, 8)}…
+                      <p className="truncate font-mono text-xs text-muted-foreground">
+                        #{p.id.slice(0, 8)}
                         {p.zone ? ` · ${p.zone}` : ""}
                       </p>
-                      <p className="text-sm font-semibold text-slate-800">
+                      <p className="text-sm font-semibold text-foreground">
                         BIB: {primaryBib(p)}
                       </p>
                     </div>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusTone(p.status)}`}
-                    >
-                      {statusLabel(p.status)}
-                    </span>
+                    <PhotoStatusBadge status={p.status} />
                   </li>
                 ))}
               </ul>
@@ -304,7 +366,7 @@ export default function PhotographerUploadPage() {
               />
             </>
           )}
-        </div>
+        </section>
       </div>
     </RouteTab>
   );

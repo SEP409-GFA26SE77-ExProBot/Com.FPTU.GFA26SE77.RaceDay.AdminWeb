@@ -27,6 +27,10 @@ export type PublishPhotosResultDto = {
   publishedCount: number;
 };
 
+export type UnpublishPhotosResultDto = {
+  unpublishedCount: number;
+};
+
 /** Map mã kỹ thuật OCR/WebAPI → câu tiếng Việt cho UI (không hiện raw code). */
 const DISCARD_REASON_VI: Record<string, string> = {
   photographer_reject: "Photographer reject tay",
@@ -133,6 +137,7 @@ export type BulkUploadResultDto = {
   accepted: number;
   skippedDuplicate: number;
   photoIds: string[];
+  failedFiles?: { name: string; reason: string }[];
 };
 
 export type ProcessPhotosResultDto = {
@@ -329,6 +334,7 @@ export async function bulkUploadPhotos(
   };
 
   const queue = chunks.map((chunk, i) => ({ chunk, i }));
+  const failedFiles: { name: string; reason: string }[] = [];
   const workers = Array.from(
     { length: Math.min(UPLOAD_CHUNK_CONCURRENCY, chunks.length) },
     async () => {
@@ -337,19 +343,44 @@ export async function bulkUploadPhotos(
         if (!job) break;
         const { chunk, i } = job;
         const chunkBytes = chunkBytesList[i];
-        const res = await postBulkUploadChunk(
-          eventId,
-          chunk,
-          zone,
-          (loaded, total) => {
-            loadedByChunk[i] =
-              total > 0 ? (loaded / total) * chunkBytes : 0;
-            report();
+        try {
+          const res = await postBulkUploadChunk(
+            eventId,
+            chunk,
+            zone,
+            (loaded, total) => {
+              loadedByChunk[i] =
+                total > 0 ? (loaded / total) * chunkBytes : 0;
+              report();
+            }
+          );
+          accepted += res.accepted ?? 0;
+          skippedDuplicate += res.skippedDuplicate ?? 0;
+          if (Array.isArray(res.photoIds)) photoIds.push(...res.photoIds);
+        } catch (chunkErr) {
+          if (chunk.length <= 1) {
+            const msg = getApiErrorMessage(chunkErr, "Upload thất bại");
+            failedFiles.push({
+              name: chunk[0]?.name || "unknown",
+              reason: msg,
+            });
+          } else {
+            // Tách lẻ từng file trong chunk lỗi để không mất ảnh hợp lệ cùng lô
+            for (const single of chunk) {
+              try {
+                const res = await postBulkUploadChunk(eventId, [single], zone);
+                accepted += res.accepted ?? 0;
+                skippedDuplicate += res.skippedDuplicate ?? 0;
+                if (Array.isArray(res.photoIds)) photoIds.push(...res.photoIds);
+              } catch (singleErr) {
+                failedFiles.push({
+                  name: single.name,
+                  reason: getApiErrorMessage(singleErr, "Upload thất bại"),
+                });
+              }
+            }
           }
-        );
-        accepted += res.accepted ?? 0;
-        skippedDuplicate += res.skippedDuplicate ?? 0;
-        if (Array.isArray(res.photoIds)) photoIds.push(...res.photoIds);
+        }
         loadedByChunk[i] = chunkBytes;
         report();
       }
@@ -357,8 +388,11 @@ export async function bulkUploadPhotos(
   );
 
   await Promise.all(workers);
+  if (accepted === 0 && skippedDuplicate === 0 && failedFiles.length > 0) {
+    throw new Error(failedFiles[0].reason || "Upload ảnh thất bại.");
+  }
   onProgress?.(100);
-  return { accepted, skippedDuplicate, photoIds };
+  return { accepted, skippedDuplicate, photoIds, failedFiles };
 }
 
 export async function listPhotographerPhotos(
@@ -373,12 +407,16 @@ export async function listPhotographerPhotos(
     | "review"
     | "discarded",
   page = 1,
-  pageSize = 10
+  pageSize = 10,
+  filters?: { bib?: string; zone?: string }
 ): Promise<PagedPhotosDto> {
   try {
+    const params: Record<string, string | number> = { page, pageSize };
+    if (filters?.bib?.trim()) params.bib = filters.bib.trim();
+    if (filters?.zone?.trim()) params.zone = filters.zone.trim();
     const data = await api.get(
       `${PHOTO_API}/photographer/events/${eventId}/photos/${bucket}`,
-      { params: { page, pageSize } }
+      { params }
     );
     return asPaged(data);
   } catch (e) {
@@ -428,6 +466,37 @@ export async function publishPhotos(
   }
 }
 
+/** Gỡ publish ảnh khỏi tìm kiếm công khai của runner (vẫn giữ trạng thái matched/ready). */
+export async function unpublishPhotos(
+  eventId: string,
+  opts: { photoIds?: string[]; allPublished?: boolean }
+): Promise<UnpublishPhotosResultDto> {
+  try {
+    return (await api.post(
+      `${PHOTO_API}/photographer/events/${eventId}/photos/unpublish`,
+      {
+        photoIds: opts.photoIds,
+        allPublished: opts.allPublished ?? false,
+      }
+    )) as UnpublishPhotosResultDto;
+  } catch (e) {
+    throw new Error(getApiErrorMessage(e, "Gỡ ảnh khỏi công khai thất bại."));
+  }
+}
+
+export async function restorePhoto(
+  eventId: string,
+  photoId: string
+): Promise<PhotoDetailDto> {
+  try {
+    return (await api.post(
+      `${PHOTO_API}/photographer/events/${eventId}/photos/${photoId}/restore`
+    )) as PhotoDetailDto;
+  } catch (e) {
+    throw new Error(getApiErrorMessage(e, "Khôi phục ảnh thất bại."));
+  }
+}
+
 export async function processPendingPhotos(
   eventId: string,
   opts?: { mode?: "all" | "failed"; reclaimStuck?: boolean }
@@ -449,12 +518,20 @@ export async function processPendingPhotos(
 export async function correctPhotoBib(
   eventId: string,
   photoId: string,
-  bib: string
+  bibOrBibs: string | string[]
 ): Promise<PhotoDetailDto> {
   try {
+    const bibs = (Array.isArray(bibOrBibs)
+      ? bibOrBibs
+      : bibOrBibs.split(/[,;]+/)
+    )
+      .map((b) => b.trim().toUpperCase())
+      .filter(Boolean);
+    const body =
+      bibs.length > 1 ? { bib: bibs[0], bibs } : { bib: bibs[0] || "" };
     return (await api.patch(
       `${PHOTO_API}/photographer/events/${eventId}/photos/${photoId}`,
-      { bib }
+      body
     )) as PhotoDetailDto;
   } catch (e) {
     throw new Error(getApiErrorMessage(e, "Sửa BIB thất bại."));
@@ -558,6 +635,19 @@ export function primaryBib(photo: PhotoListItemDto): string {
   if (!photo.tags?.length) return "—";
   const best = [...photo.tags].sort((a, b) => b.confidence - a.confidence)[0];
   return best?.bib || "—";
+}
+
+export function allBibs(photo: PhotoListItemDto): string {
+  if (!photo.tags?.length) return "—";
+  const uniq = [
+    ...new Set(
+      [...photo.tags]
+        .sort((a, b) => b.confidence - a.confidence)
+        .map((t) => t.bib)
+        .filter(Boolean)
+    ),
+  ];
+  return uniq.length ? uniq.join(", ") : "—";
 }
 
 export function statusLabel(status: string): string {

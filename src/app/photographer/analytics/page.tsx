@@ -19,6 +19,16 @@ import {
 } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
+import { PhotographerPageHeader } from "@/components/photographer/PhotographerChrome";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import {
   discardReasonLabel,
@@ -31,12 +41,9 @@ import {
   type PhotoListItemDto,
 } from "@/api/photo";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 
-type Bucket =
-  | "ready"
-  | "published"
-  | "review"
-  | "discarded";
+type Bucket = "ready" | "published" | "review" | "discarded";
 
 function csvEscape(v: string | number | null | undefined): string {
   const s = v == null ? "" : String(v);
@@ -55,7 +62,6 @@ function downloadCsv(filename: string, rows: (string | number)[][]) {
   URL.revokeObjectURL(url);
 }
 
-/** Fetch up to maxPages of a bucket (pageSize 100) for export. */
 async function fetchBucketPages(
   eid: string,
   bucket: Bucket,
@@ -113,12 +119,7 @@ export default function PhotographerAnalyticsPage() {
   const pipelineTotal = data?.totalPhotos ?? 0;
 
   const rates = useMemo(
-    () =>
-      ocrBatchRates(
-        matchedTotal,
-        reviewTotal,
-        data?.discarded ?? 0
-      ),
+    () => ocrBatchRates(matchedTotal, reviewTotal, data?.discarded ?? 0),
     [matchedTotal, reviewTotal, data?.discarded]
   );
 
@@ -138,7 +139,7 @@ export default function PhotographerAnalyticsPage() {
       label: "Chờ gửi OCR",
       value: data?.pending ?? 0,
       bar: pctOf(data?.pending ?? 0, pipelineTotal),
-      color: "bg-amber-400",
+      color: "bg-amber-500",
       href: "/photographer/ocr?tab=pending",
       actionLabel: "Mở hàng OCR",
       hint: "Ảnh mới upload chưa enqueue",
@@ -186,7 +187,7 @@ export default function PhotographerAnalyticsPage() {
       label: "Đã public cho VĐV",
       value: data?.published ?? 0,
       bar: pctOf(data?.published ?? 0, pipelineTotal),
-      color: "bg-teal-600",
+      color: "bg-teal-500",
       href: "/photographer/publish?tab=library",
       actionLabel: "Mở thư viện công khai",
       hint: "VĐV đang tìm & tải được",
@@ -204,7 +205,7 @@ export default function PhotographerAnalyticsPage() {
       label: "Đã loại (Discarded)",
       value: data?.discarded ?? 0,
       bar: pctOf(data?.discarded ?? 0, pipelineTotal),
-      color: "bg-slate-400",
+      color: "bg-muted-foreground",
       href: "/photographer/ocr?tab=discarded",
       actionLabel: "Xem lý do loại",
       hint: "Không có BIB / mờ / gỡ theo VĐV",
@@ -317,42 +318,39 @@ export default function PhotographerAnalyticsPage() {
   return (
     <RouteTab tab="analytics">
       <div className="mx-auto max-w-6xl space-y-6 px-1 py-2 animate-slide-up">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">
-              <BarChart3 className="h-7 w-7 text-cyan-500" />
-              Thống kê &amp; Hiệu năng OCR ảnh
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Số liệu tổng hợp trực tiếp từ DB — bấm từng thẻ để mở đúng màn thực
-              thi và đối chiếu danh sách ảnh thật.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={!eventId || busy}
-              onClick={() => eventId && void refresh(eventId)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-              Làm mới
-            </button>
-            <button
-              type="button"
-              disabled={!eventId || busy || exporting || !data}
-              onClick={() => void exportCsv()}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-cyan-300 bg-cyan-50 px-3.5 py-2 text-sm font-semibold text-cyan-800 transition hover:bg-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {exporting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              Xuất CSV
-            </button>
-          </div>
-        </div>
+        <PhotographerPageHeader
+          icon={BarChart3}
+          title="Thống kê & Hiệu năng OCR ảnh"
+          description="Số liệu tổng hợp trực tiếp từ DB — bấm từng thẻ để mở đúng màn thực thi và đối chiếu danh sách ảnh thật."
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!eventId || busy}
+                onClick={() => eventId && void refresh(eventId)}
+                className="min-h-10"
+              >
+                <RefreshCw className={cn("size-4", busy && "animate-spin")} />
+                Làm mới
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!eventId || busy || exporting || !data}
+                onClick={() => void exportCsv()}
+                className="min-h-10 border-cyan-500/40 text-cyan-700 hover:bg-cyan-500/10 dark:text-cyan-300"
+              >
+                {exporting ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Download className="size-4" />
+                )}
+                Xuất CSV
+              </Button>
+            </>
+          }
+        />
 
         <AssignmentBanner
           assignment={assignment}
@@ -367,8 +365,8 @@ export default function PhotographerAnalyticsPage() {
         {/* Clickable KPI Cards linking directly to operational proof */}
         <section aria-label="Tổng quan trạng thái pipeline ảnh" className="relative">
           {busy ? (
-            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/60">
-              <Loader2 className="h-6 w-6 animate-spin text-cyan-500" />
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/60 backdrop-blur-[1px]">
+              <Loader2 className="size-6 animate-spin text-cyan-600 dark:text-cyan-400" />
             </div>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -376,34 +374,36 @@ export default function PhotographerAnalyticsPage() {
               <Link
                 key={s.label}
                 href={s.href}
-                className="group flex min-h-11 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
+                className="group flex min-h-11 flex-col justify-between rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-cyan-500/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
               >
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-3xl font-extrabold tabular-nums tracking-tight text-slate-900">
+                    <p className="text-3xl font-extrabold tabular-nums tracking-tight text-foreground">
                       {s.value.toLocaleString("vi-VN")}
                     </p>
-                    <span className="text-xs font-bold tabular-nums text-slate-400">
+                    <span className="text-xs font-bold tabular-nums text-muted-foreground">
                       {s.bar}%
                     </span>
                   </div>
-                  <p className="mt-1 text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <p className="mt-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
                     {s.label}
                   </p>
                   {s.hint ? (
-                    <p className="mt-0.5 text-[11px] text-slate-400">{s.hint}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                      {s.hint}
+                    </p>
                   ) : null}
                 </div>
                 <div className="mt-3 space-y-2">
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
                       className={`h-full rounded-full ${s.color}`}
                       style={{ width: `${s.bar}%` }}
                     />
                   </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-cyan-700 group-hover:underline">
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-cyan-600 group-hover:underline dark:text-cyan-400">
                     {s.actionLabel}
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </div>
               </Link>
@@ -411,14 +411,15 @@ export default function PhotographerAnalyticsPage() {
           </div>
         </section>
 
-        {/* Disputes Alert Strip with direct link */}
-        {data && (data.openDisputes > 0 || data.approvedDisputes + data.rejectedDisputes > 0) ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/90 px-4 py-3 text-sm">
+        {data &&
+        (data.openDisputes > 0 ||
+          data.approvedDisputes + data.rejectedDisputes > 0) ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
             <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-5 w-5 text-amber-600" />
-              <p className="text-slate-700">
-                <span className="font-bold text-slate-900">Khiếu nại ảnh VĐV:</span>{" "}
-                <span className="font-bold text-amber-700">
+              <ShieldAlert className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <p className="text-foreground">
+                <span className="font-bold">Khiếu nại ảnh VĐV:</span>{" "}
+                <span className="font-bold text-amber-700 dark:text-amber-300">
                   {data.openDisputes} đang mở
                 </span>{" "}
                 ({data.openWrongTagDisputes} sai BIB · {data.openRemovalDisputes}{" "}
@@ -426,23 +427,27 @@ export default function PhotographerAnalyticsPage() {
                 {data.rejectedDisputes}
               </p>
             </div>
-            <Link
-              href="/photographer/requests"
-              className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              className="border-amber-500/40 text-amber-800 hover:bg-amber-500/15 dark:text-amber-200"
             >
-              Xử lý khiếu nại <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+              <Link href="/photographer/requests">
+                Xử lý khiếu nại <ArrowRight className="size-3.5" />
+              </Link>
+            </Button>
           </div>
         ) : null}
 
         {/* Technical Performance Telemetry */}
         <section className="space-y-3" aria-label="Thông số kỹ thuật và hiệu năng OCR">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <Activity className="h-5 w-5 text-cyan-600" />
+            <h2 className="flex items-center gap-2 text-base font-extrabold text-foreground">
+              <Activity className="size-5 text-cyan-600 dark:text-cyan-400" />
               Thông số kỹ thuật &amp; Hiệu năng hệ thống OCR
             </h2>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-muted-foreground">
               Ngưỡng Auto ≥ {Math.round((data?.thresholdAuto ?? 0.85) * 100)}% ·
               Review ≥ {Math.round((data?.thresholdReviewMin ?? 0.55) * 100)}% ·
               Worker {data?.workerMaxParallel ?? 1} luồng
@@ -450,84 +455,84 @@ export default function PhotographerAnalyticsPage() {
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-slate-400">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-bold uppercase tracking-wide">
                   Độ trễ OCR (Upload → Xong)
                 </span>
-                <Clock className="h-4 w-4 text-cyan-600" />
+                <Clock className="size-4 text-cyan-600 dark:text-cyan-400" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900">
+              <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
                 {data ? `${data.avgProcessingSeconds.toFixed(1)}s` : "—"}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-muted-foreground">
                 P50 (Median):{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-foreground">
                   {data ? `${data.p50ProcessingSeconds.toFixed(1)}s` : "—"}
                 </span>{" "}
                 · P95:{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-foreground">
                   {data ? `${data.p95ProcessingSeconds.toFixed(1)}s` : "—"}
                 </span>
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-slate-400">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-bold uppercase tracking-wide">
                   Thông lượng (Throughput)
                 </span>
-                <Cpu className="h-4 w-4 text-emerald-600" />
+                <Cpu className="size-4 text-emerald-600 dark:text-emerald-400" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900">
+              <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
                 {data ? `${data.lastHourProcessed} ảnh/1h` : "—"}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-muted-foreground">
                 24h qua:{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-foreground">
                   {data?.last24HoursProcessed ?? 0} ảnh
                 </span>{" "}
                 · Max {data?.workerMaxParallel ?? 1} worker song song
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-slate-400">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-bold uppercase tracking-wide">
                   Độ tin cậy &amp; Tag BIB
                 </span>
-                <ScanSearch className="h-4 w-4 text-indigo-600" />
+                <ScanSearch className="size-4 text-indigo-600 dark:text-indigo-400" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900">
+              <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
                 {data && data.ocrTagCount > 0
                   ? `${(data.avgOcrConfidence * 100).toFixed(1)}%`
                   : "—"}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-muted-foreground">
                 OCR tags:{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-foreground">
                   {data?.ocrTagCount ?? 0}
                 </span>{" "}
                 · Sửa tay:{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-foreground">
                   {data?.manualTagCount ?? 0}
                 </span>
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-slate-400">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-bold uppercase tracking-wide">
                   Dung lượng lưu trữ
                 </span>
-                <HardDrive className="h-4 w-4 text-amber-600" />
+                <HardDrive className="size-4 text-amber-600 dark:text-amber-400" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums text-slate-900">
+              <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
                 {formatBytes(data?.totalStorageBytes ?? 0)}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-muted-foreground">
                 TB/ảnh:{" "}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-foreground">
                   {formatBytes(data?.avgSizeBytes ?? 0)}
                 </span>{" "}
                 · Tổng {pipelineTotal.toLocaleString("vi-VN")} file
@@ -536,50 +541,52 @@ export default function PhotographerAnalyticsPage() {
           </div>
         </section>
 
-        {/* Charts Row: Hourly Throughput + Confidence Histogram + Pipeline Quality */}
+        {/* Charts Row */}
         <div className="grid gap-4 lg:grid-cols-3">
-          {/* Chart 1: Hourly Throughput (last 12 hours) */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 className="text-sm font-extrabold text-foreground">
                   Thông lượng xử lý 12 giờ gần nhất (UTC+7)
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Số ảnh hoàn tất OCR theo từng khung giờ (thực tế từ DB)
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Khớp
+                  <span className="size-2.5 rounded-sm bg-emerald-500" /> Khớp
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> Review
+                  <span className="size-2.5 rounded-sm bg-amber-400" /> Review
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> Loại
+                  <span className="size-2.5 rounded-sm bg-muted-foreground" /> Loại
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" /> Lỗi
+                  <span className="size-2.5 rounded-sm bg-rose-500" /> Lỗi
                 </span>
               </div>
             </div>
 
-            <div className="mt-4 flex h-44 items-end gap-2 border-b border-slate-100 pb-2">
+            <div className="mt-4 flex h-44 items-end gap-2 border-b border-border pb-2">
               {(data?.hourlyThroughput ?? []).map((pt) => {
                 const sum = pt.matched + pt.review + pt.discarded + pt.failed;
-                const hPct = sum > 0 ? Math.max(8, Math.round((sum / maxHourCount) * 100)) : 2;
+                const hPct =
+                  sum > 0
+                    ? Math.max(8, Math.round((sum / maxHourCount) * 100))
+                    : 2;
                 return (
                   <div
                     key={pt.hourLabel}
                     className="flex h-full flex-1 flex-col items-center justify-end gap-1"
                     title={`${pt.hourLabel}: Khớp ${pt.matched}, Review ${pt.review}, Loại ${pt.discarded}, Lỗi ${pt.failed}`}
                   >
-                    <span className="text-[10px] font-bold tabular-nums text-slate-500">
+                    <span className="text-[10px] font-bold tabular-nums text-muted-foreground">
                       {sum > 0 ? sum : ""}
                     </span>
                     <div
-                      className="flex w-full max-w-[26px] flex-col-reverse overflow-hidden rounded-t-md bg-slate-100"
+                      className="flex w-full max-w-[26px] flex-col-reverse overflow-hidden rounded-t-md bg-muted"
                       style={{ height: `${hPct}%` }}
                     >
                       {pt.matched > 0 ? (
@@ -596,7 +603,7 @@ export default function PhotographerAnalyticsPage() {
                       ) : null}
                       {pt.discarded > 0 ? (
                         <div
-                          className="bg-slate-400"
+                          className="bg-muted-foreground"
                           style={{ height: `${(pt.discarded / sum) * 100}%` }}
                         />
                       ) : null}
@@ -607,28 +614,27 @@ export default function PhotographerAnalyticsPage() {
                         />
                       ) : null}
                     </div>
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-[10px] text-muted-foreground">
                       {pt.hourLabel.slice(0, 2)}h
                     </span>
                   </div>
                 );
               })}
               {!data?.hourlyThroughput?.length ? (
-                <p className="w-full self-center text-center text-xs text-slate-400">
+                <p className="w-full self-center text-center text-xs text-muted-foreground">
                   Chưa có dữ liệu xử lý trong 12 giờ qua.
                 </p>
               ) : null}
             </div>
           </div>
 
-          {/* Chart 2: Confidence Histogram & Precision */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-extrabold text-slate-900">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <h3 className="text-sm font-extrabold text-foreground">
               Phân bố độ tin cậy (OCR Conf)
             </h3>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Trên {data?.ocrTagCount ?? 0} tag OCR · Precision auto{" "}
-              <span className="font-bold text-cyan-700">
+              <span className="font-bold text-cyan-600 dark:text-cyan-400">
                 {rates.estPrecision}%
               </span>
             </p>
@@ -639,24 +645,25 @@ export default function PhotographerAnalyticsPage() {
                 return (
                   <div key={b.bucket} className="space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="font-semibold text-slate-700">
+                      <span className="font-semibold text-foreground">
                         {b.label}
                       </span>
-                      <span className="tabular-nums text-slate-500">
+                      <span className="tabular-nums text-muted-foreground">
                         {b.count} ({share}%)
                       </span>
                     </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-2 overflow-hidden rounded-full bg-muted">
                       <div
-                        className={`h-full rounded-full ${
+                        className={cn(
+                          "h-full rounded-full",
                           b.bucket === "gte_95"
                             ? "bg-emerald-500"
                             : b.bucket === "85_95"
                               ? "bg-cyan-500"
                               : b.bucket === "70_85"
                                 ? "bg-amber-400"
-                                : "bg-rose-400"
-                        }`}
+                                : "bg-rose-500"
+                        )}
                         style={{ width: `${w}%` }}
                       />
                     </div>
@@ -664,22 +671,22 @@ export default function PhotographerAnalyticsPage() {
                 );
               })}
             </div>
-            <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-center text-xs">
+            <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-border pt-3 text-center text-xs">
               <div>
-                <dt className="text-slate-400">Match</dt>
-                <dd className="font-extrabold text-emerald-700">
+                <dt className="text-muted-foreground">Match</dt>
+                <dd className="font-extrabold text-emerald-600 dark:text-emerald-400">
                   {rates.matchPct}%
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-400">Review</dt>
-                <dd className="font-extrabold text-amber-700">
+                <dt className="text-muted-foreground">Review</dt>
+                <dd className="font-extrabold text-amber-600 dark:text-amber-400">
                   {rates.reviewPct}%
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-400">Reject</dt>
-                <dd className="font-extrabold text-slate-600">
+                <dt className="text-muted-foreground">Reject</dt>
+                <dd className="font-extrabold text-muted-foreground">
                   {rates.rejectPct}%
                 </dd>
               </div>
@@ -689,68 +696,68 @@ export default function PhotographerAnalyticsPage() {
 
         {/* Zone Breakdown + Top Discard/Failure Reasons */}
         <div className="grid gap-4 lg:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <MapPin className="h-4 w-4 text-cyan-600" />
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm lg:col-span-2">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+              <MapPin className="size-4 text-cyan-600 dark:text-cyan-400" />
               Phân bổ theo vị trí / Checkpoint (Zone)
             </h3>
             {!data?.zoneBreakdown?.length ? (
-              <p className="mt-4 text-sm text-slate-400">
+              <p className="mt-4 text-sm text-muted-foreground">
                 Chưa có ảnh nào được tải lên giải này.
               </p>
             ) : (
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[540px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-400">
-                      <th className="py-2 pr-3 font-semibold">Zone / CP</th>
-                      <th className="px-2 py-2 font-semibold">Tổng</th>
-                      <th className="px-2 py-2 font-semibold">Đã khớp</th>
-                      <th className="px-2 py-2 font-semibold">Đã public</th>
-                      <th className="px-2 py-2 font-semibold">Review</th>
-                      <th className="px-2 py-2 font-semibold">Lỗi</th>
-                      <th className="px-2 py-2 font-semibold">Tỉ lệ khớp</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <div className="mt-3">
+                <Table className="min-w-[540px] text-xs">
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>Zone / CP</TableHead>
+                      <TableHead>Tổng</TableHead>
+                      <TableHead>Đã khớp</TableHead>
+                      <TableHead>Đã public</TableHead>
+                      <TableHead>Review</TableHead>
+                      <TableHead>Lỗi</TableHead>
+                      <TableHead>Tỉ lệ khớp</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {data.zoneBreakdown.map((z) => (
-                      <tr key={z.zone} className="border-b border-slate-50">
-                        <td className="py-2 pr-3 font-semibold text-slate-800">
+                      <TableRow key={z.zone}>
+                        <TableCell className="font-semibold text-foreground">
                           {z.zone}
-                        </td>
-                        <td className="px-2 py-2 tabular-nums font-bold">
+                        </TableCell>
+                        <TableCell className="tabular-nums font-bold">
                           {z.total}
-                        </td>
-                        <td className="px-2 py-2 tabular-nums text-emerald-700">
+                        </TableCell>
+                        <TableCell className="tabular-nums text-emerald-600 dark:text-emerald-400">
                           {z.matched}
-                        </td>
-                        <td className="px-2 py-2 tabular-nums text-teal-700">
+                        </TableCell>
+                        <TableCell className="tabular-nums text-teal-600 dark:text-teal-400">
                           {z.published}
-                        </td>
-                        <td className="px-2 py-2 tabular-nums text-amber-700">
+                        </TableCell>
+                        <TableCell className="tabular-nums text-amber-600 dark:text-amber-400">
                           {z.review}
-                        </td>
-                        <td className="px-2 py-2 tabular-nums text-rose-600">
+                        </TableCell>
+                        <TableCell className="tabular-nums text-rose-600 dark:text-rose-400">
                           {z.failed}
-                        </td>
-                        <td className="px-2 py-2 tabular-nums font-bold text-cyan-700">
+                        </TableCell>
+                        <TableCell className="tabular-nums font-bold text-cyan-600 dark:text-cyan-400">
                           {pctOf(z.matched, z.total)}%
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <AlertTriangle className="h-4 w-4 text-rose-500" />
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+              <AlertTriangle className="size-4 text-rose-500" />
               Top lý do loại / lỗi kỹ thuật
             </h3>
             {!data?.topDiscardReasons?.length ? (
-              <p className="mt-4 text-sm text-slate-400">
+              <p className="mt-4 text-sm text-muted-foreground">
                 Chưa ghi nhận ảnh bị loại hoặc lỗi OCR.
               </p>
             ) : (
@@ -758,33 +765,33 @@ export default function PhotographerAnalyticsPage() {
                 {data.topDiscardReasons.map((r) => (
                   <li
                     key={r.code}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-800">
+                      <p className="truncate font-semibold text-foreground">
                         {discardReasonLabel(r.code)}
                       </p>
-                      <p className="truncate font-mono text-[10px] text-slate-400">
+                      <p className="truncate font-mono text-[10px] text-muted-foreground">
                         {r.code}
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-2 py-0.5 font-extrabold tabular-nums text-slate-700 shadow-sm">
+                    <span className="shrink-0 rounded-full border border-border bg-background px-2 py-0.5 font-extrabold tabular-nums text-foreground shadow-sm">
                       {r.count}
                     </span>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="mt-4 flex flex-wrap gap-3 border-t border-slate-100 pt-3 text-xs font-bold">
+            <div className="mt-4 flex flex-wrap gap-3 border-t border-border pt-3 text-xs font-bold">
               <Link
                 href="/photographer/ocr?tab=failed"
-                className="text-rose-700 hover:underline"
+                className="text-rose-600 hover:underline dark:text-rose-400"
               >
                 Xem ảnh lỗi →
               </Link>
               <Link
                 href="/photographer/ocr?tab=discarded"
-                className="text-slate-600 hover:underline"
+                className="text-muted-foreground hover:text-foreground hover:underline"
               >
                 Xem ảnh đã loại →
               </Link>
