@@ -116,11 +116,11 @@ test('Admin and Manager menus enforce separate permissions for every link and de
 });
 
 test('Race-staff can open every former Coordinator and Volunteer tool', () => {
-  const tools = ['checkpoint', 'map', 'scanner', 'manual', 'issues', 'status', 'emergency', 'cutoff', 'inventory'];
+  const tools = ['checkpoint', 'map', 'scanner', 'manual', 'issues', 'status', 'notifications', 'emergency', 'cutoff', 'inventory'];
   const links = nav.RACE_STAFF_NAV.groups.flatMap((group) => group.items.map((item) => item.href));
   const shared = {};
-  // 'manual' was merged into the scanner page: no nav link, but the URL still resolves (it redirects to /scanner).
-  const merged = new Set(['manual']);
+  // 'manual' was merged into the scanner page and 'emergency' into Thông báo: no nav link, but the URLs still resolve (redirect).
+  const merged = new Set(['manual', 'emergency']);
   for (const tool of tools) {
     if (!merged.has(tool)) assert(links.includes('/' + tool));
     for (const prefix of ['', '/race-staff', '/coordinator', '/volunteer']) {
@@ -130,8 +130,11 @@ test('Race-staff can open every former Coordinator and Volunteer tool', () => {
   }
 });
 
-test('Emergency is Race-staff only, old Medical bookmark stays Race-staff', () => {
+test('Thông báo is Race-staff only, old Emergency/Medical bookmarks stay Race-staff', () => {
   const adminLinks = nav.ADMINISTRATOR_NAV.groups.flatMap((group) => group.items.map((item) => item.href));
+  assert(!adminLinks.includes('/notifications'));
+  assert.equal(permissions.routePermission('/notifications').join(','), 'RACE_STAFF');
+  assert.equal(permissions.routePermission('/admin/notifications').length, 0);
   assert(!adminLinks.includes('/emergency'));
   assert.equal(permissions.routePermission('/emergency').join(','), 'RACE_STAFF');
   assert.equal(permissions.routePermission('/admin/emergency').length, 0);

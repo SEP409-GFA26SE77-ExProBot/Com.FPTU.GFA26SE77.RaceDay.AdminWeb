@@ -70,3 +70,16 @@ A stand-in backend that serves `/api/v1/iam/me` and the cut-off endpoints (SSE f
 - **Photographer** "Khiếu nại ảnh": disputes with `kind = "removal"` show "Yêu cầu gỡ ảnh"; approving hides the whole photo instead of sending it to BIB correction.
 - Audit labels for the new actions are in `src/app/admin/audit/page.tsx` (`actionLabel`).
 
+## Open work (as of 2026-11-29)
+
+The full gap list (vs the registration document) and pending proposals are in the WebAPI `CLAUDE.md`, section "Open work & gaps". Items that need UI here:
+
+- Race-staff CSV timing import and Organizer review: no backend or page yet.
+- Lost-QR recovery / BIB replacement request at the check-in desk (`CheckInScanner`): not built.
+- Photographer "retry failed OCR job" button: needs a backend endpoint first.
+- Admin Tổng quan: no month picker (monthly revenue, events created that month); backend has no month parameter either.
+- Account suspension: lock/unlock/delete live in Admin "Người dùng"; confirm whether Manager also needs it.
+- Manager pages show decision times but not who decided (no user lookup).
+- Cut-off toast e2e scripts are still outside the repo (see "Testing the toast…").
+- Pre-existing lint errors (`react-hooks/set-state-in-effect`) in `CheckInScanner.tsx`, `src/app/admin/audit/page.tsx`, `src/app/photographer/requests/page.tsx`; new pages from 2026-11-29 lint clean.
+- Checked on 2026-11-29 with a mock backend only (Manager events/Chi tiết/reports, Race-staff timing reports at 1440 and 390 px); not yet against the real API.
