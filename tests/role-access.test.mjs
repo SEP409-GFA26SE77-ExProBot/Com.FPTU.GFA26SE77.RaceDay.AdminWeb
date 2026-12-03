@@ -103,7 +103,7 @@ test('Admin and Manager menus enforce separate permissions for every link and de
   assert.equal(permissions.routePermission('/reports').join(','), 'MANAGER');
   assert.equal(permissions.routePermission('/timing-reports').join(','), 'RACE_STAFF');
   const adminLinks = nav.ADMINISTRATOR_NAV.groups.flatMap((group) => group.items.map((item) => item.href)).sort();
-  assert.equal(adminLinks.join(','), '/,/audit,/users');
+  assert.equal(adminLinks.join(','), '/,/audit,/finance,/users');
   assert.equal(permissions.routePermission('/photographer/finance').length, 0);
   assert.equal(permissions.routePermission('/admin/approvals/event-id').join(','), 'MANAGER');
   assert.equal(permissions.routePermission('/admin/package-capacities').join(','), 'MANAGER');

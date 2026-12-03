@@ -59,6 +59,12 @@ export const ADMINISTRATOR_NAV: OpsRoleNav = {
           href: "/audit",
           icon: ClipboardList,
         },
+        {
+          id: "finance",
+          label: "Đối soát & Quyết toán",
+          href: "/finance",
+          icon: Scale,
+        },
       ],
     },
   ],
@@ -79,9 +85,15 @@ export const MANAGER_NAV: OpsRoleNav = {
         { id: "payouts", label: "Giải ngân", href: "/payouts", icon: Banknote },
         {
           id: "refund-claims",
-          label: "Hoàn lỗi HT",
+          label: "Yêu cầu hoàn tiền",
           href: "/refund-claims",
           icon: AlertTriangle,
+        },
+        {
+          id: "payment-reconciliation",
+          label: "Đối soát thanh toán",
+          href: "/payment-reconciliation",
+          icon: Scale,
         },
       ],
     },
@@ -91,13 +103,6 @@ export const MANAGER_NAV: OpsRoleNav = {
         { id: "package-durations", label: "Gói thời hạn", href: "/package-durations", icon: Package },
         { id: "package-capacities", label: "Quy mô VĐV", href: "/package-capacities", icon: UsersRound },
         { id: "promos", label: "Mã giảm giá", href: "/promos", icon: Percent },
-      ],
-    },
-    {
-      heading: "Báo cáo vận hành",
-      items: [
-        { id: "reconciliation", label: "Đối soát dữ liệu", href: "/reconciliation", icon: Scale },
-        { id: "stats", label: "Thống kê", href: "/stats", icon: BarChart3 },
       ],
     },
   ],

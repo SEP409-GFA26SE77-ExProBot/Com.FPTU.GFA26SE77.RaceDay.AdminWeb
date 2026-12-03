@@ -96,6 +96,8 @@ function actionLabel(action: string) {
     RegistrationCreated: "Đăng ký giải",
     RegistrationConfirmed: "Xác nhận đăng ký",
     RegistrationRejected: "Từ chối đăng ký",
+    LatePaymentRestored: "Khôi phục đơn thanh toán muộn",
+    LatePaymentRefundRequired: "Thanh toán muộn — chờ duyệt hoàn",
     PaymentCompleted: "Thanh toán vé",
     PackagePaymentCompleted: "Thanh toán gói",
     PaymentFailed: "Thanh toán lỗi",

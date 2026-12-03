@@ -14,7 +14,7 @@ export const ROLE_ROUTES: Record<string, string[]> = {
   // Admin chỉ theo dõi: tài khoản, nhật ký, tổng quan. Giải chạy / đình chỉ / báo cáo vi phạm thuộc Manager.
   ADMIN: ["users", "finance", "settings", "audit", "refund-claims"],
   MANAGER: [
-    "approvals", "events", "reports", "payouts", "refund-claims", "package-durations", "package-capacities", "promos",
+    "approvals", "events", "reports", "payouts", "refund-claims", "payment-reconciliation", "package-durations", "package-capacities", "promos",
     "reconciliation", "stats",
   ],
   RACE_STAFF: [
