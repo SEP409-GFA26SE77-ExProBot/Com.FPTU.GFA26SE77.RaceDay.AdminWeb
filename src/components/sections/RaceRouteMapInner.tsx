@@ -102,6 +102,13 @@ const liveIcon = L.divIcon({
   iconAnchor: [8, 8],
 });
 
+const broomIcon = L.divIcon({
+  className: "",
+  html: '<div title="Xe chốt đoàn" class="flex size-7 items-center justify-center rounded-full border-2 border-white bg-amber-500 text-[10px] font-extrabold text-white shadow-md">XC</div>',
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+});
+
 function StaffMarker({ marker, focusRevision }: { marker: LiveMapMarker; focusRevision?: number }) {
   const map = useMap();
   const markerRef = useRef<L.Marker>(null);
@@ -120,7 +127,7 @@ function StaffMarker({ marker, focusRevision }: { marker: LiveMapMarker; focusRe
   }, [map, lat, lng, focusRevision]);
 
   return (
-    <Marker ref={markerRef} position={[lat, lng]} icon={liveIcon} title={marker.name} alt={marker.name} zIndexOffset={1000}>
+    <Marker ref={markerRef} position={[lat, lng]} icon={marker.kind === "broom" ? broomIcon : liveIcon} title={marker.name} alt={marker.name} zIndexOffset={marker.kind === "broom" ? 1100 : 1000}>
       <Popup>
         <div className="space-y-1">
           <div className="font-semibold">{marker.name}</div>

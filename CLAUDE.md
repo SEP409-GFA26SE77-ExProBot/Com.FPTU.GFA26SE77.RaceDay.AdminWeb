@@ -23,21 +23,21 @@ The dev server's backend is whatever `BACKEND_API_URL` / `NEXT_PUBLIC_API_URL` p
 
 ## Emergency page and cut-off alerts (added 2026-11-23)
 
-Admin and Race-staff see runners who did not pass a checkpoint before its cut-off, and get a toast when a new one is detected. Detection runs on the server (see the WebAPI `CLAUDE.md`); this app only lists and displays.
+Race-staff see runners who did not pass a checkpoint before its cut-off (Admin no longer has this page since 2026-11-29), and get a toast when a new one is detected. Detection runs on the server (see the WebAPI `CLAUDE.md`); this app only lists and displays.
 
 | Piece | File |
 | --- | --- |
-| Page (shared by both roles) | `src/components/emergency/EmergencyWarningsPage.tsx`, routes `src/app/admin/emergency/page.tsx`, `src/app/race-staff/emergency/page.tsx` |
+| Page | `src/components/emergency/EmergencyWarningsPage.tsx`, route `src/app/race-staff/emergency/page.tsx` |
 | Old Medical URL | `src/app/race-staff/medical/page.tsx` redirects to `/emergency` (Medical was renamed to Emergency) |
-| Live listener + toast | `src/components/emergency/CutoffWarningListener.tsx`, mounted in `src/components/RoleWorkspace.tsx` for ADMIN and RACE_STAFF only |
+| Live listener + toast | `src/components/emergency/CutoffWarningListener.tsx`, mounted in `src/components/RoleWorkspace.tsx` for RACE_STAFF only |
 | Shared live state | `src/stores/cutoff-warning-store.ts` (Zustand: `connected`, `version`, `freshIds`) |
 | API calls and types | `src/api/cutoff-warnings.ts` (list, passages, dismiss, stream URL) |
 | Time formatting | `src/components/emergency/format.ts` (`vi-VN`, 24h, "x phút trước") |
-| Nav | `ops-nav.ts` item `emergency`, label "Khẩn cấp"; `route-permissions.ts` allows `emergency` for ADMIN and RACE_STAFF |
+| Nav | `ops-nav.ts` item `emergency`, label "Khẩn cấp"; `route-permissions.ts` allows `emergency` for RACE_STAFF |
 
 ### How live updates work (SSE, not WebSocket)
 
-- One `EventSource` per tab, opened by `CutoffWarningListener` on any Admin/Race-staff page, to `/api/backend/api/v1/race-monitoring/cutoff-warnings/stream`. `EventSource` cannot send headers, so it must go through the proxy, which adds the token from the cookie.
+- One `EventSource` per tab, opened by `CutoffWarningListener` on any Race-staff page, to `/api/backend/api/v1/race-monitoring/cutoff-warnings/stream`. `EventSource` cannot send headers, so it must go through the proxy, which adds the token from the cookie.
 - Server events: `ready` (mark connected, refetch to catch up), `heartbeat` every 15 s (ignored), `CutoffWarningRaised` (toast + refresh), `CutoffWarningResolved` / `CutoffWarningDismissed` (refresh only). The proxy sends `unavailable` with `retry: 3000` when the backend is down.
 - The browser reconnects by itself; on an HTTP error (`readyState === CLOSED`) the listener retries after 15 s. The server closes the stream when the JWT expires and the client reconnects with the fresh cookie.
 - The Emergency page does **not** open its own stream. It refetches when the store's `version` changes and marks rows in `freshIds` as "Mới".
@@ -58,3 +58,28 @@ Admin and Race-staff see runners who did not pass a checkpoint before its cut-of
 ### Testing the toast without the real backend
 
 A stand-in backend that serves `/api/v1/iam/me` and the cut-off endpoints (SSE frames as `event: X\ndata: {json}\n\n`) plus Playwright against `npm run build && next start` was used to verify: toast appears on another page, click opens `/emergency`, live row, one toast per warning, passages dialog, dismiss, no console errors. These scripts are not in the repo; add them under `e2e/` if this needs to run in CI.
+
+## Role split (since 2026-11-29)
+
+- **Admin** = monitor only: Tổng quan (`/`), Người dùng (`/users`), Nhật ký (`/audit`). Old bookmarks `/finance`, `/settings` still redirect to `/users`.
+- **Manager** also owns:
+  - "Giải chạy" (`/events`, `src/app/manager/events/page.tsx`): every non-draft event, Đình chỉ dialog, "Chi tiết" when the organizer has appealed (badge "Kháng cáo chờ xử lý").
+  - Chi tiết (`/events/[id]`): suspension reason, appeal history, Approve (lifts the suspension, restores the previous status) / Decline (note required). **This is the only place a suspension is lifted.** API in `src/api/admin-events.ts` (`listManagerEvents`, `suspendEvent`, `getManagerSuspension`, `approveSuspensionAppeal`, `declineSuspensionAppeal`).
+  - "Báo cáo vi phạm" (`/reports`): reports runners send about an event; organizers never see them. Đã xử lý / Không vi phạm with a note the runner sees.
+- **Race-staff** "Báo lỗi thời gian" (`/timing-reports`): sends a timing/result problem to the organizer through the complaints flow (`POST /event/{id}/timing-reports`); lists own reports with the organizer's reply.
+- **Photographer** "Khiếu nại ảnh": disputes with `kind = "removal"` show "Yêu cầu gỡ ảnh"; approving hides the whole photo instead of sending it to BIB correction.
+- Audit labels for the new actions are in `src/app/admin/audit/page.tsx` (`actionLabel`).
+
+## Open work (as of 2026-11-29)
+
+The full gap list (vs the registration document) and pending proposals are in the WebAPI `CLAUDE.md`, section "Open work & gaps". Items that need UI here:
+
+- Race-staff CSV timing import and Organizer review: no backend or page yet.
+- Lost-QR recovery / BIB replacement request at the check-in desk (`CheckInScanner`): not built.
+- Photographer "retry failed OCR job" button: needs a backend endpoint first.
+- Admin Tổng quan: no month picker (monthly revenue, events created that month); backend has no month parameter either.
+- Account suspension: lock/unlock/delete live in Admin "Người dùng"; confirm whether Manager also needs it.
+- Manager pages show decision times but not who decided (no user lookup).
+- Cut-off toast e2e scripts are still outside the repo (see "Testing the toast…").
+- Pre-existing lint errors (`react-hooks/set-state-in-effect`) in `CheckInScanner.tsx`, `src/app/admin/audit/page.tsx`, `src/app/photographer/requests/page.tsx`; new pages from 2026-11-29 lint clean.
+- Checked on 2026-11-29 with a mock backend only (Manager events/Chi tiết/reports, Race-staff timing reports at 1440 and 390 px); not yet against the real API.

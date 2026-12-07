@@ -24,6 +24,7 @@ import {
   Eye,
   Loader2,
   RefreshCw,
+  Search,
   XCircle,
 } from "lucide-react";
 
@@ -32,6 +33,7 @@ const PAGE_SIZE = 10;
 const MIN_REJECT_LEN = 10;
 
 type DetailMode = "view" | "reject" | "approve";
+type CategoryFilter = "all" | "late_payment" | "system_error";
 
 function money(n: number) {
   return (n || 0).toLocaleString("vi-VN") + " ₫";
@@ -76,7 +78,18 @@ function isImageUrl(url: string) {
 function claimReason(row: ManagerSystemErrorRefundDto) {
   const text = (row.reasonText || "").trim();
   if (text) return text;
-  return (row.reason || "").replace(/^\[Lỗi hệ thống\]\s*/i, "").trim() || "—";
+  return (
+    (row.reason || "")
+      .replace(/^\[(Lỗi hệ thống|Thanh toán muộn)\]\s*/i, "")
+      .trim() || "—"
+  );
+}
+
+function claimCategoryBadge(category?: string) {
+  if (category === "late_payment") {
+    return <Badge variant="pending">Thanh toán muộn</Badge>;
+  }
+  return <Badge variant="secondary">Lỗi hệ thống</Badge>;
 }
 
 function claimEvidence(row: ManagerSystemErrorRefundDto) {
@@ -90,6 +103,8 @@ type Props = {
 export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Props) {
   const [list, setList] = useState<ManagerSystemErrorRefundDto[]>([]);
   const [pendingOnly, setPendingOnly] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -134,18 +149,66 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
   }, [pendingOnly]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    listSystemErrorRefunds(pendingOnly)
+      .then((rows) => {
+        if (cancelled) return;
+        setList(rows);
+        setError(null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(getApiErrorMessage(e, "Không tải được yêu cầu hoàn tiền."));
+        toastError(e, "Không tải được yêu cầu hoàn tiền.");
+        setList([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingOnly]);
 
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const categoryCounts = useMemo(() => {
+    let late = 0;
+    let systemError = 0;
+    for (const row of list) {
+      if (row.claimCategory === "late_payment") late += 1;
+      else systemError += 1;
+    }
+    return { all: list.length, late, systemError };
+  }, [list]);
+
+  const filteredList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return list.filter((row) => {
+      if (categoryFilter === "late_payment" && row.claimCategory !== "late_payment") {
+        return false;
+      }
+      if (categoryFilter === "system_error" && row.claimCategory === "late_payment") {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        row.eventName,
+        row.runnerName,
+        row.runnerEmail,
+        row.bibNumber,
+        row.reasonText,
+        row.reason,
+      ]
+        .filter(Boolean)
+        .some((val) => String(val).toLowerCase().includes(q));
+    });
+  }, [list, categoryFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
   const pageItems = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return list.slice(start, start + PAGE_SIZE);
-  }, [list, page]);
-
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredList.slice(start, start + PAGE_SIZE);
+  }, [filteredList, safePage]);
 
   const onApproveConfirm = async (row: ManagerSystemErrorRefundDto) => {
     setBusyId(row.id);
@@ -194,32 +257,90 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     <div className="animate-slide-up" data-tab={tabId}>
       <SectionHeader
         id="FR-SYS-REFUND"
-        title="Yêu cầu hoàn tiền lỗi hệ thống"
-        desc="Danh sách rút gọn — mở chi tiết để xem lý do, đính kèm rồi duyệt hoặc từ chối."
+        title="Yêu cầu hoàn tiền"
+        desc="Xử lý khiếu nại lỗi hệ thống và thanh toán muộn — mở chi tiết để kiểm tra lý do, đính kèm rồi duyệt hoặc từ chối."
         color={C}
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={pendingOnly}
-            onChange={(e) => setPendingOnly(e.target.checked)}
-            className="size-4 rounded border"
-          />
-          Chỉ chờ duyệt
-        </label>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void load()}
-          disabled={loading}
-          className="gap-1"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Tải lại
-        </Button>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
+            <input
+              type="checkbox"
+              checked={pendingOnly}
+              onChange={(e) => {
+                setLoading(true);
+                setPendingOnly(e.target.checked);
+                setPage(1);
+              }}
+              className="size-4 rounded border"
+            />
+            Chỉ chờ duyệt
+          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant={categoryFilter === "all" ? "default" : "outline"}
+            aria-pressed={categoryFilter === "all"}
+            onClick={() => {
+              setCategoryFilter("all");
+              setPage(1);
+            }}
+          >
+            Tất cả ({categoryCounts.all})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={categoryFilter === "late_payment" ? "default" : "outline"}
+            aria-pressed={categoryFilter === "late_payment"}
+            onClick={() => {
+              setCategoryFilter("late_payment");
+              setPage(1);
+            }}
+          >
+            Thanh toán muộn ({categoryCounts.late})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={categoryFilter === "system_error" ? "default" : "outline"}
+            aria-pressed={categoryFilter === "system_error"}
+            onClick={() => {
+              setCategoryFilter("system_error");
+              setPage(1);
+            }}
+          >
+            Lỗi hệ thống ({categoryCounts.systemError})
+          </Button>
+        </div>
+        <div className="flex flex-1 items-center justify-end gap-2 sm:flex-initial">
+          <div className="relative min-w-[200px] flex-1 sm:w-64 sm:flex-initial">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Tìm theo tên giải, VĐV, email hoặc BIB"
+              placeholder="Tìm giải, VĐV, email, BIB…"
+              className="h-8 w-full rounded-lg border border-border bg-background pl-8 pr-3 text-xs outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20"
+            />
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void load()}
+            disabled={loading}
+            className="gap-1"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Tải lại
+          </Button>
+        </div>
       </div>
 
       {error ? (
@@ -232,9 +353,11 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
         <Card className="px-4 py-10 text-center text-sm text-muted-foreground">
           Đang tải…
         </Card>
-      ) : list.length === 0 ? (
+      ) : filteredList.length === 0 ? (
         <Card className="px-4 py-10 text-center text-sm text-muted-foreground">
-          Không có yêu cầu{pendingOnly ? " chờ duyệt" : ""}.
+          {list.length === 0
+            ? `Không có yêu cầu${pendingOnly ? " chờ duyệt" : ""}.`
+            : "Không có yêu cầu phù hợp với bộ lọc hiện tại."}
         </Card>
       ) : (
         <>
@@ -253,7 +376,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
               </thead>
               <tbody>
                 {pageItems.map((row, idx) => {
-                  const stt = (page - 1) * PAGE_SIZE + idx + 1;
+                  const stt = (safePage - 1) * PAGE_SIZE + idx + 1;
                   const evidenceCount = claimEvidence(row).length;
                   return (
                     <tr key={row.id} className="border-t border-border hover:bg-muted/30">
@@ -261,9 +384,12 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                         {stt}
                       </td>
                       <td className="px-3 py-2.5">
-                        <p className="font-semibold text-foreground">
-                          {row.eventName || "Giải chạy"}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold text-foreground">
+                            {row.eventName || "Giải chạy"}
+                          </p>
+                          {claimCategoryBadge(row.claimCategory)}
+                        </div>
                         <p className="text-xs text-muted-foreground">
                           {row.bibNumber ? `BIB ${row.bibNumber}` : "Chưa có BIB"}
                           {evidenceCount > 0 ? ` · ${evidenceCount} đính kèm` : ""}
@@ -308,15 +434,15 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
 
           <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
             <span>
-              Trang {page}/{totalPages} · {list.length} yêu cầu
+              Trang {safePage}/{totalPages} · {filteredList.length} yêu cầu
             </span>
             <div className="flex gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
               >
                 Trước
               </Button>
@@ -324,7 +450,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={page >= totalPages || loading}
+                disabled={safePage >= totalPages || loading}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               >
                 Sau
@@ -355,7 +481,10 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                   {detail.eventName || "Giải chạy"}
                   {detail.bibNumber ? ` · BIB ${detail.bibNumber}` : ""}
                 </DialogDescription>
-                <div className="pt-1">{statusBadge(detail.status)}</div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {statusBadge(detail.status)}
+                  {claimCategoryBadge(detail.claimCategory)}
+                </div>
               </DialogHeader>
 
               <div className="space-y-4 py-1">
@@ -489,10 +618,20 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
 
                 {detailMode === "approve" ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-3 text-sm text-emerald-900">
-                    Duyệt sẽ hoàn{" "}
-                    <span className="font-bold">{money(detail.refundAmount)}</span>{" "}
-                    cho {detail.runnerName || "VĐV"} và hủy vé/BIB liên quan. Thao tác
-                    không hoàn tác.
+                    {detail.claimCategory === "late_payment" ? (
+                      <>
+                        Duyệt sẽ hoàn{" "}
+                        <span className="font-bold">{money(detail.refundAmount)}</span>{" "}
+                        (100%) cho {detail.runnerName || "VĐV"} đối với giao dịch thanh toán muộn (đơn đã hủy giữ chỗ trước đó). Thao tác không hoàn tác.
+                      </>
+                    ) : (
+                      <>
+                        Duyệt sẽ hoàn{" "}
+                        <span className="font-bold">{money(detail.refundAmount)}</span>{" "}
+                        cho {detail.runnerName || "VĐV"} và hủy vé/BIB liên quan. Thao tác
+                        không hoàn tác.
+                      </>
+                    )}
                   </div>
                 ) : null}
 
@@ -612,39 +751,39 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
         </DialogContent>
       </Dialog>
 
-      {previewUrl ? (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setPreviewUrl(null)}
-        >
-          <div
-            className="relative max-h-[90vh] max-w-4xl overflow-auto rounded-2xl bg-background p-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={previewUrl}
-              alt="Xem đính kèm"
-              className="max-h-[80vh] w-auto max-w-full rounded-xl object-contain"
-            />
-            <div className="mt-2 flex justify-end gap-2">
-              <a
-                href={previewUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-sky-700"
-              >
-                Mở tab mới <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <Button type="button" size="sm" variant="outline" onClick={() => setPreviewUrl(null)}>
-                Đóng
-              </Button>
+      <Dialog
+        open={Boolean(previewUrl)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewUrl(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>Xem ảnh đính kèm</DialogTitle>
+            <DialogDescription>Bằng chứng yêu cầu hoàn tiền của VĐV.</DialogDescription>
+          </DialogHeader>
+          {previewUrl ? (
+            <div className="space-y-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewUrl}
+                alt="Xem đính kèm"
+                className="mx-auto max-h-[72vh] w-auto max-w-full rounded-xl object-contain"
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" size="sm" variant="outline" asChild>
+                  <a href={previewUrl} target="_blank" rel="noreferrer">
+                    Mở tab mới <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </Button>
+                <Button type="button" size="sm" onClick={() => setPreviewUrl(null)}>
+                  Đóng
+                </Button>
+              </div>
             </div>
-          </div>
-        </div>
-      ) : null}
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

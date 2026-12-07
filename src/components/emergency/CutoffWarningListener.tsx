@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { cutoffWarningStreamUrl, type CutoffWarningNotification } from "@/api/cutoff-warnings";
+import { OPS_NOTIFICATION_LABELS, type OpsNotificationStreamItem } from "@/api/ops-notifications";
 import { useCutoffWarningFeed } from "@/stores/cutoff-warning-store";
 import { toastWarn } from "@/lib/toast";
 import { formatClock } from "./format";
@@ -40,13 +41,32 @@ export default function CutoffWarningListener() {
       }
       feed.receive(warning);
       toastWarn(
-        `BIB ${warning.bibNumber} · ${warning.runnerName} chưa qua ${warning.checkpointName} trước cut-off ${formatClock(warning.cutoffAtUtc)}. Nhấn để mở trang Khẩn cấp.`,
+        `BIB ${warning.bibNumber} · ${warning.runnerName} chưa qua ${warning.checkpointName} trước cut-off ${formatClock(warning.cutoffAtUtc)}. Nhấn để mở trang Thông báo.`,
         {
           toastId: `cutoff:${warning.warningId}`,
           autoClose: 15_000,
-          onClick: () => router.push("/emergency"),
+          onClick: () => router.push("/notifications"),
         },
       );
+    };
+
+    // DNS/DNF from the automatic sweeps can come in dozens: refresh only. Toast the ones staff act on.
+    const ops = (event: MessageEvent<string>) => {
+      let item: OpsNotificationStreamItem;
+      try {
+        item = JSON.parse(event.data) as OpsNotificationStreamItem;
+      } catch {
+        feed.resync();
+        return;
+      }
+      feed.receive(item);
+      if (item.type !== "KitNotReceived" && item.type !== "BroomArrived") return;
+      const who = item.bibNumber ? `BIB ${item.bibNumber} · ${item.runnerName ?? ""}` : item.detail ?? "";
+      toastWarn(`${OPS_NOTIFICATION_LABELS[item.type]}: ${who}. Nhấn để mở trang Thông báo.`, {
+        toastId: `ops:${item.id}`,
+        autoClose: 15_000,
+        onClick: () => router.push("/notifications"),
+      });
     };
 
     const connect = () => {
@@ -60,6 +80,7 @@ export default function CutoffWarningListener() {
       stream.addEventListener("CutoffWarningRaised", raised);
       stream.addEventListener("CutoffWarningResolved", receive);
       stream.addEventListener("CutoffWarningDismissed", receive);
+      stream.addEventListener("OpsNotification", ops);
       stream.addEventListener("unavailable", () => feed.setConnected(false));
       stream.onerror = () => {
         feed.setConnected(false);
