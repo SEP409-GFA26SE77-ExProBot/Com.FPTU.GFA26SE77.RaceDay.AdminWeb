@@ -310,7 +310,7 @@ export default function ManagerPayoutsPage() {
             if (!open) closeDialog();
           }}
         >
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
             {dialog?.mode === "approve" ? (
               <>
                 <DialogHeader>
@@ -372,6 +372,19 @@ export default function ManagerPayoutsPage() {
                     {dialog.row.bankAccount.accountHolderName}
                   </p>
                 </div>
+                {dialog.row.bankAccount.bin ? <div className="space-y-2 text-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img key={dialog.row.id} referrerPolicy="no-referrer" width={260} height={260}
+                    className="mx-auto max-w-full" alt="QR chuyển khoản giải ngân cho organizer"
+                    src={`https://img.vietqr.io/image/${encodeURIComponent(dialog.row.bankAccount.bin)}-${encodeURIComponent(dialog.row.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(dialog.row.amount)}&addInfo=${encodeURIComponent(`RD${dialog.row.id.replaceAll("-", "")}`)}`}
+                    onError={e => { e.currentTarget.hidden = true; }} />
+                  <p className="text-xs">Nội dung: <span className="break-all font-mono">RD{dialog.row.id.replaceAll("-", "")}</span></p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(dialog.row.bankAccount.accountNumber)}>Sao chép STK</Button>
+                    <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(`RD${dialog.row.id.replaceAll("-", "")}`)}>Sao chép nội dung</Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Kiểm tra tên người nhận và số tiền trong app ngân hàng. Nếu QR không tải được, dùng thông tin chuyển khoản hiển thị ở đây.</p>
+                </div> : <p role="alert" className="text-sm text-amber-700">Yêu cầu cũ chưa có mã ngân hàng đã xác minh. Vui lòng từ chối để organizer kiểm tra tài khoản và gửi yêu cầu mới.</p>}
                 <label className="block space-y-2 text-sm">
                   <span className="font-medium">
                     URL biên nhận / chứng từ <span className="text-red-600">*</span>
@@ -402,7 +415,7 @@ export default function ManagerPayoutsPage() {
                   <Button
                     type="button"
                     disabled={
-                      busyId === dialog.row.id || !receiptUrl.trim()
+                      busyId === dialog.row.id || !receiptUrl.trim() || !dialog.row.bankAccount.bin
                     }
                     className="text-white"
                     style={{ background: C }}
