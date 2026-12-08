@@ -26,6 +26,7 @@ export interface AdminPayoutRequestDto {
 }
 
 export type SystemErrorRefundStatus =
+  | "approved"
   | "requested"
   | "processing"
   | "refunded"
@@ -52,7 +53,11 @@ export interface ManagerSystemErrorRefundDto {
   bibNumber?: string | null;
   reasonText?: string | null;
   evidenceUrls?: string[] | null;
-  claimCategory?: "system_error" | "late_payment" | string;
+  claimCategory?: "system_error" | "late_payment" | "organizer_rejected" | string;
+  bankAccount?: AdminBankAccountDto | null;
+  receiptUrl?: string | null;
+  approvedAt?: string | null;
+  transferredAt?: string | null;
 }
 
 export interface PaymentDiscrepancyDto {
