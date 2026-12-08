@@ -152,7 +152,7 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
           color="#F59E0B"
         />
 
-        {!event.distances.length && selectedDist && (
+        {/* {!event.distances.length && selectedDist && (
           <Button variant="outline" onClick={() => setSelectedDistId("")} className="mb-4">Đổi cự ly</Button>
         )}
         {!event.distances.length && !selectedDist && (
@@ -163,7 +163,7 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
             </label>
             <button type="submit" disabled={!distanceIdInput.trim()} className="rounded-lg bg-amber-500 px-3 py-2 font-semibold text-slate-950 disabled:opacity-50">Tải cung đường</button>
           </form>
-        )}
+        )} */}
 
         <div className="mb-4 flex shrink-0 flex-wrap gap-2">
           {event.distances.map((distance, index) => {
