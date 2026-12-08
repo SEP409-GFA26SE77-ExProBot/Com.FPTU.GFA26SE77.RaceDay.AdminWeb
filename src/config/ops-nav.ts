@@ -123,18 +123,18 @@ const CHECK_IN_NAV: OpsRoleNav = {
           href: "/scanner",
           icon: Radio,
         },
-        {
-          id: "issues",
-          label: "Sự cố tại chỗ",
-          href: "/issues",
-          icon: AlertTriangle,
-        },
-        {
-          id: "status",
-          label: "Trạng thái đặc biệt",
-          href: "/status",
-          icon: ClipboardList,
-        },
+        // {
+        //   id: "issues",
+        //   label: "Sự cố tại chỗ",
+        //   href: "/issues",
+        //   icon: AlertTriangle,
+        // },
+        // {
+        //   id: "status",
+        //   label: "Trạng thái đặc biệt",
+        //   href: "/status",
+        //   icon: ClipboardList,
+        // },
       ],
     },
   ],
@@ -233,12 +233,6 @@ export const RACE_STAFF_NAV: OpsRoleNav = {
           label: "Timeline trực tiếp",
           href: "/timeline",
           icon: Radio,
-        },
-        {
-          id: "cutoff",
-          label: "Lộ trình & cut-off",
-          href: "/cutoff",
-          icon: Clock,
         },
         {
           id: "timing-reports",
