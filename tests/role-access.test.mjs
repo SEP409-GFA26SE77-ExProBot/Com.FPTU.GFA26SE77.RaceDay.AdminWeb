@@ -109,6 +109,9 @@ test('Admin and Manager menus enforce separate permissions for every link and de
   assert.equal(permissions.routePermission('/admin/package-capacities').join(','), 'MANAGER');
   assert.equal(permissions.routePermission('/payouts').join(','), 'MANAGER');
   assert.equal(permissions.routePermission('/admin/payouts').join(','), 'MANAGER');
+  const managerLinks = nav.MANAGER_NAV.groups.flatMap((group) => group.items.map((item) => item.href));
+  assert(!managerLinks.includes('/payment-reconciliation'));
+  assert(!permissions.ROLE_ROUTES.MANAGER.includes('payment-reconciliation'));
   // Bookmark cũ Admin (redirect /users); refund-claims shared với Manager.
   assert.ok(permissions.routePermission('/finance').includes('ADMIN'));
   assert.ok(permissions.routePermission('/settings').includes('ADMIN'));

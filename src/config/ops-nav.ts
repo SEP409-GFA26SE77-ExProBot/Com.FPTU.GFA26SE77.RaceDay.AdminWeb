@@ -89,12 +89,6 @@ export const MANAGER_NAV: OpsRoleNav = {
           href: "/refund-claims",
           icon: AlertTriangle,
         },
-        {
-          id: "payment-reconciliation",
-          label: "Đối soát thanh toán",
-          href: "/payment-reconciliation",
-          icon: Scale,
-        },
       ],
     },
     {

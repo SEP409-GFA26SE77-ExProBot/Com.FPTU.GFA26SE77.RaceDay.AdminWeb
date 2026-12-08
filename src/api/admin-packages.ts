@@ -1,6 +1,6 @@
 /**
  * Manager: gói thời hạn / quy mô VĐV / mã giảm giá.
- * GET/POST/PATCH /api/v1/event/manager/...
+ * GET/POST/PATCH/DELETE /api/v1/event/manager/...
  */
 import api from "@/config/axios";
 import type {
@@ -36,6 +36,10 @@ export async function updatePackageDuration(
   return api.patch(`${DURATIONS}/${id}`, body);
 }
 
+export async function deletePackageDuration(id: string): Promise<void> {
+  await api.delete(`${DURATIONS}/${id}`);
+}
+
 export async function listPackageCapacities(): Promise<PackageCapacityOptionDto[]> {
   return api.get(CAPACITIES);
 }
@@ -51,6 +55,10 @@ export async function updatePackageCapacity(
   body: UpdatePackageCapacityBody
 ): Promise<PackageCapacityOptionDto> {
   return api.patch(`${CAPACITIES}/${id}`, body);
+}
+
+export async function deletePackageCapacity(id: string): Promise<void> {
+  await api.delete(`${CAPACITIES}/${id}`);
 }
 
 export async function listPromoCodes(): Promise<PromoCodeDto[]> {

@@ -263,11 +263,7 @@ export default function PaymentReconciliationSettlementPanel({
         <SectionHeader
           id={scope === "admin" ? "ADM-FIN" : "MGR-FIN"}
           title="Đối soát thanh toán & Quyết toán"
-          desc={
-            scope === "admin"
-              ? "Giám sát đối soát PayOS ↔ đơn đăng ký ↔ sổ cái giải và theo dõi quyết toán toàn sàn (Admin chỉ giám sát & xuất CSV)."
-              : "Đối chiếu PayOS ↔ đơn đăng ký ↔ sổ cái giải, xử lý thanh toán muộn và theo dõi quyết toán toàn sàn."
-          }
+          desc="Đối chiếu PayOS ↔ đơn đăng ký ↔ sổ cái giải, xử lý thanh toán muộn và theo dõi quyết toán toàn sàn."
           color={accent}
         />
         <div className="flex flex-wrap gap-2">
@@ -463,39 +459,35 @@ export default function PaymentReconciliationSettlementPanel({
                               Xem giải
                             </Button>
                             {d.canAutoResolveLatePayment && d.paymentId ? (
-                              scope === "manager" ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={resolvingId === d.paymentId}
-                                    onClick={() =>
-                                      void handleResolveLatePayment(
-                                        d.paymentId!,
-                                        "auto"
-                                      )
-                                    }
-                                  >
-                                    Khôi phục / Hoàn
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={resolvingId === d.paymentId}
-                                    onClick={() =>
-                                      void handleResolveLatePayment(
-                                        d.paymentId!,
-                                        "refund"
-                                      )
-                                    }
-                                  >
-                                    Tạo hoàn tiền
-                                  </Button>
-                                </>
-                              ) : (
-                                <Badge variant="pending">Chờ Manager xử lý</Badge>
-                              )
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={resolvingId === d.paymentId}
+                                  onClick={() =>
+                                    void handleResolveLatePayment(
+                                      d.paymentId!,
+                                      "auto"
+                                    )
+                                  }
+                                >
+                                  Khôi phục / Hoàn
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={resolvingId === d.paymentId}
+                                  onClick={() =>
+                                    void handleResolveLatePayment(
+                                      d.paymentId!,
+                                      "refund"
+                                    )
+                                  }
+                                >
+                                  Tạo hoàn tiền
+                                </Button>
+                              </>
                             ) : null}
                           </div>
                         </td>
