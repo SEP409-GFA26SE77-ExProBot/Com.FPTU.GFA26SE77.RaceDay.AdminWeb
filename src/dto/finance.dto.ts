@@ -5,6 +5,7 @@ export type AdminPayoutStatus =
   | "rejected";
 
 export interface AdminBankAccountDto {
+  bin?: string;
   bankName: string;
   accountNumber: string;
   accountHolderName: string;
