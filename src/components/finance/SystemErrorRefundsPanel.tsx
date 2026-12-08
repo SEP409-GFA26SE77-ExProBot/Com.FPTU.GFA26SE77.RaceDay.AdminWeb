@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   approveSystemErrorRefund,
+  confirmRefundTransfer,
   listSystemErrorRefunds,
   rejectSystemErrorRefund,
 } from "@/api/admin-finance";
@@ -32,7 +33,7 @@ const C = "#0EA5E9";
 const PAGE_SIZE = 10;
 const MIN_REJECT_LEN = 10;
 
-type DetailMode = "view" | "reject" | "approve";
+type DetailMode = "view" | "reject" | "approve" | "transfer";
 type CategoryFilter = "all" | "late_payment" | "system_error";
 
 function money(n: number) {
@@ -43,6 +44,8 @@ function statusBadge(status: string) {
   switch ((status || "").toLowerCase()) {
     case "requested":
       return <Badge variant="pending">Chờ duyệt</Badge>;
+    case "approved":
+      return <Badge variant="secondary">Đã duyệt — chờ chuyển khoản</Badge>;
     case "processing":
       return <Badge variant="secondary">Đang xử lý</Badge>;
     case "refunded":
@@ -86,6 +89,7 @@ function claimReason(row: ManagerSystemErrorRefundDto) {
 }
 
 function claimCategoryBadge(category?: string) {
+  if (category === "organizer_rejected") return <Badge variant="secondary">BTC từ chối hồ sơ</Badge>;
   if (category === "late_payment") {
     return <Badge variant="pending">Thanh toán muộn</Badge>;
   }
@@ -112,6 +116,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
   const [detail, setDetail] = useState<ManagerSystemErrorRefundDto | null>(null);
   const [detailMode, setDetailMode] = useState<DetailMode>("view");
   const [rejectReason, setRejectReason] = useState("");
+  const [receiptUrl, setReceiptUrl] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -119,6 +124,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     setDetail(row);
     setDetailMode("view");
     setRejectReason("");
+    setReceiptUrl("");
     setActionError(null);
     setPreviewUrl(null);
   };
@@ -128,6 +134,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     setDetail(null);
     setDetailMode("view");
     setRejectReason("");
+    setReceiptUrl("");
     setActionError(null);
     setPreviewUrl(null);
   };
@@ -175,7 +182,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     let systemError = 0;
     for (const row of list) {
       if (row.claimCategory === "late_payment") late += 1;
-      else systemError += 1;
+      else if (row.claimCategory === "system_error") systemError += 1;
     }
     return { all: list.length, late, systemError };
   }, [list]);
@@ -186,7 +193,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
       if (categoryFilter === "late_payment" && row.claimCategory !== "late_payment") {
         return false;
       }
-      if (categoryFilter === "system_error" && row.claimCategory === "late_payment") {
+      if (categoryFilter === "system_error" && row.claimCategory !== "system_error") {
         return false;
       }
       if (!q) return true;
@@ -229,6 +236,29 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     }
   };
 
+  const onTransferConfirm = async (row: ManagerSystemErrorRefundDto) => {
+    const receipt = receiptUrl.trim();
+    try {
+      const url = new URL(receipt);
+      if (!["https:", "http:"].includes(url.protocol) || receipt.length > 2000) throw new Error();
+    } catch {
+      setActionError("Nhập URL biên nhận HTTP/HTTPS hợp lệ (tối đa 2000 ký tự).");
+      return;
+    }
+    setBusyId(row.id);
+    setActionError(null);
+    try {
+      await confirmRefundTransfer(row.id, receipt);
+      closeDetail(true);
+      toastSuccess("Đã xác nhận chuyển khoản hoàn tiền.");
+      await load();
+    } catch (e) {
+      setActionError(getApiErrorMessage(e, "Không xác nhận được chuyển khoản."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const onRejectConfirm = async (row: ManagerSystemErrorRefundDto) => {
     const reason = rejectReason.trim();
     if (reason.length < MIN_REJECT_LEN) {
@@ -258,7 +288,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
       <SectionHeader
         id="FR-SYS-REFUND"
         title="Yêu cầu hoàn tiền"
-        desc="Xử lý khiếu nại lỗi hệ thống và thanh toán muộn — mở chi tiết để kiểm tra lý do, đính kèm rồi duyệt hoặc từ chối."
+        desc="Kiểm tra yêu cầu và tài khoản nhận tiền → duyệt → chuyển khoản ngoài hệ thống → xác nhận kèm biên nhận."
         color={C}
       />
 
@@ -275,7 +305,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
               }}
               className="size-4 rounded border"
             />
-            Chỉ chờ duyệt
+            Chờ duyệt / chờ chuyển khoản
           </label>
           <Button
             type="button"
@@ -356,7 +386,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
       ) : filteredList.length === 0 ? (
         <Card className="px-4 py-10 text-center text-sm text-muted-foreground">
           {list.length === 0
-            ? `Không có yêu cầu${pendingOnly ? " chờ duyệt" : ""}.`
+            ? `Không có yêu cầu${pendingOnly ? " chờ xử lý" : ""}.`
             : "Không có yêu cầu phù hợp với bộ lọc hiện tại."}
         </Card>
       ) : (
@@ -473,6 +503,8 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                 <DialogTitle>
                   {detailMode === "reject"
                     ? "Từ chối yêu cầu"
+                    : detailMode === "transfer"
+                      ? "Xác nhận đã chuyển khoản"
                     : detailMode === "approve"
                       ? "Xác nhận duyệt hoàn"
                       : "Chi tiết yêu cầu"}
@@ -584,6 +616,105 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                   )}
                 </div>
 
+                <div className="space-y-1 rounded-xl border border-border p-3 text-sm break-words">
+                  <p className="font-semibold">Tài khoản nhận hoàn</p>
+                  {detail.bankAccount ? <>
+                    <p>{detail.bankAccount.bankName}</p>
+                    <p className="font-mono">{detail.bankAccount.accountNumber}</p>
+                    <p>{detail.bankAccount.accountHolderName}</p>
+                  </> : <p className="text-amber-800">Chờ runner bổ sung tài khoản tại lịch sử thanh toán. Chưa thể duyệt.</p>}
+                  {detail.approvedAt ? <p className="text-xs text-muted-foreground">Duyệt lúc: {new Date(detail.approvedAt).toLocaleString("vi-VN")}</p> : null}
+                  {detail.transferredAt ? <p className="text-xs text-muted-foreground">Chuyển khoản lúc: {new Date(detail.transferredAt).toLocaleString("vi-VN")}</p> : null}
+                  {detail.receiptUrl ? <a href={detail.receiptUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sky-700 underline">Xem biên nhận chuyển khoản</a> : null}
+                </div>
+                {detailMode === "transfer" ? (
+                  <div className="space-y-3 rounded-xl border border-border p-3 text-sm">
+                    <p>
+                      Chỉ xác nhận sau khi đã chuyển{" "}
+                      <strong>{money(detail.refundAmount)}</strong> vào đúng tài
+                      khoản phía trên. Hệ thống ghi nhận khoản hoàn, không tự
+                      động trích tiền.
+                    </p>
+                    {detail.bankAccount?.bin ? (
+                      <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3 text-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          key={detail.id}
+                          referrerPolicy="no-referrer"
+                          width={240}
+                          height={240}
+                          className="mx-auto max-w-full rounded-lg bg-white p-2"
+                          alt="QR chuyển khoản hoàn tiền cho VĐV"
+                          src={`https://img.vietqr.io/image/${encodeURIComponent(detail.bankAccount.bin)}-${encodeURIComponent(detail.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(detail.refundAmount)}&addInfo=${encodeURIComponent(`RDRF${detail.id.replaceAll("-", "")}`)}`}
+                          onError={(e) => {
+                            e.currentTarget.hidden = true;
+                          }}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Nội dung CK:{" "}
+                          <span className="break-all font-mono text-foreground">
+                            RDRF{detail.id.replaceAll("-", "")}
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(
+                                detail.bankAccount!.accountNumber
+                              );
+                              toastSuccess("Đã sao chép số tài khoản.");
+                            }}
+                          >
+                            Sao chép STK
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(
+                                `RDRF${detail.id.replaceAll("-", "")}`
+                              );
+                              toastSuccess("Đã sao chép nội dung chuyển khoản.");
+                            }}
+                          >
+                            Sao chép nội dung
+                          </Button>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Kiểm tra đúng tên người nhận và số tiền trong app ngân
+                          hàng trước khi chuyển.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                        Yêu cầu chưa có mã BIN ngân hàng — hãy chuyển khoản theo
+                        thông tin tài khoản phía trên rồi dán URL biên nhận.
+                      </p>
+                    )}
+                    <label
+                      htmlFor="refund-receipt"
+                      className="block font-semibold"
+                    >
+                      URL biên nhận chuyển khoản *
+                    </label>
+                    <input
+                      id="refund-receipt"
+                      type="url"
+                      required
+                      maxLength={2000}
+                      value={receiptUrl}
+                      onChange={(e) => setReceiptUrl(e.target.value)}
+                      disabled={Boolean(busyId)}
+                      placeholder="https://…"
+                      className="min-h-11 w-full rounded-xl border bg-background px-3 py-2"
+                    />
+                  </div>
+                ) : null}
+
                 {detail.rejectReason ? (
                   <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                     Đã từ chối: {detail.rejectReason}
@@ -618,25 +749,14 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
 
                 {detailMode === "approve" ? (
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-3 text-sm text-emerald-900">
-                    {detail.claimCategory === "late_payment" ? (
-                      <>
-                        Duyệt sẽ hoàn{" "}
-                        <span className="font-bold">{money(detail.refundAmount)}</span>{" "}
-                        (100%) cho {detail.runnerName || "VĐV"} đối với giao dịch thanh toán muộn (đơn đã hủy giữ chỗ trước đó). Thao tác không hoàn tác.
-                      </>
-                    ) : (
-                      <>
-                        Duyệt sẽ hoàn{" "}
-                        <span className="font-bold">{money(detail.refundAmount)}</span>{" "}
-                        cho {detail.runnerName || "VĐV"} và hủy vé/BIB liên quan. Thao tác
-                        không hoàn tác.
-                      </>
-                    )}
+                    Duyệt khoản hoàn <strong>{money(detail.refundAmount)}</strong> và hủy vé/BIB liên quan.
+                    Sau bước này cần chuyển khoản ngoài hệ thống rồi xác nhận kèm biên nhận.
+                    Tài khoản nhận tiền sẽ được khóa; chưa ghi nhận đã hoàn tiền khi chỉ duyệt.
                   </div>
                 ) : null}
 
                 {actionError ? (
-                  <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                  <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                     {actionError}
                   </div>
                 ) : null}
@@ -653,6 +773,10 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                     >
                       Đóng
                     </Button>
+                    {detail.status === "approved" ? <Button type="button" disabled={Boolean(busyId)}
+                      onClick={() => { setDetailMode("transfer"); setActionError(null); }}>
+                      Xác nhận đã chuyển khoản
+                    </Button> : null}
                     {(detail.status || "").toLowerCase() === "requested" ? (
                       <>
                         <Button
@@ -670,7 +794,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                         </Button>
                         <Button
                           type="button"
-                          disabled={Boolean(busyId)}
+                          disabled={Boolean(busyId) || !detail.bankAccount}
                           onClick={() => {
                             setDetailMode("approve");
                             setActionError(null);
@@ -685,6 +809,11 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                   </>
                 ) : null}
 
+                {detailMode === "transfer" ? <>
+                  <Button type="button" variant="outline" disabled={Boolean(busyId)} onClick={() => setDetailMode("view")}>Quay lại</Button>
+                  <Button type="button" disabled={Boolean(busyId) || !receiptUrl.trim()}
+                    onClick={() => void onTransferConfirm(detail)}>{busyId ? "Đang xác nhận…" : "Xác nhận đã chuyển khoản"}</Button>
+                </> : null}
                 {detailMode === "reject" ? (
                   <>
                     <Button
@@ -732,7 +861,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                     </Button>
                     <Button
                       type="button"
-                      disabled={busyId === detail.id}
+                      disabled={busyId === detail.id || !detail.bankAccount}
                       onClick={() => void onApproveConfirm(detail)}
                       className="gap-1 bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-60"
                     >

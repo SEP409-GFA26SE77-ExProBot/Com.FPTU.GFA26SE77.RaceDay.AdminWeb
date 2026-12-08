@@ -168,6 +168,11 @@ export async function approveSystemErrorRefund(
   return api.post(`${MANAGER_FINANCE_API}/system-error-refunds/${id}/approve`, {});
 }
 
+export async function confirmRefundTransfer(id: string, receiptUrl: string): Promise<ManagerSystemErrorRefundDto> {
+  if (FINANCE_USE_MOCK) throw new Error("Mock không hỗ trợ xác nhận chuyển khoản hoàn tiền.");
+  return api.post(`${MANAGER_FINANCE_API}/system-error-refunds/${id}/confirm-transfer`, { receiptUrl });
+}
+
 export async function rejectSystemErrorRefund(
   id: string,
   reason: string
