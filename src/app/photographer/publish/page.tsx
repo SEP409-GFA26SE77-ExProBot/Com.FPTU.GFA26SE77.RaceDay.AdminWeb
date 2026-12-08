@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   Images,
@@ -26,9 +27,12 @@ type PanelTab = "ready" | "library";
 /**
  * Tab Xuất bản: ready + publish. Tab Thư viện: published browse (không unpublish).
  */
-export default function PhotographerPublishPage() {
+function PhotographerPublishInner() {
+  const searchParams = useSearchParams();
+  const initialTab: PanelTab =
+    searchParams.get("tab") === "library" ? "library" : "ready";
   const { assignment, eventId, loading, error, reload } = usePhotographerEvent();
-  const [panel, setPanel] = useState<PanelTab>("ready");
+  const [panel, setPanel] = useState<PanelTab>(initialTab);
 
   const [ready, setReady] = useState<PhotoListItemDto[]>([]);
   const [readyTotal, setReadyTotal] = useState(0);
@@ -422,5 +426,21 @@ export default function PhotographerPublishPage() {
         </div>
       </div>
     </RouteTab>
+  );
+}
+
+export default function PhotographerPublishPage() {
+  return (
+    <Suspense
+      fallback={
+        <RouteTab tab="publish">
+          <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
+            Đang tải trang xuất bản…
+          </div>
+        </RouteTab>
+      }
+    >
+      <PhotographerPublishInner />
+    </Suspense>
   );
 }

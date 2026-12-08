@@ -18,7 +18,7 @@ export default function RoleWorkspace({ role, children }: { role: keyof typeof n
   return (
     <ActiveTabProvider defaultTab={nav.groups.flatMap((group) => group.items).find((item) => item.href === nav.homeHref)?.id || nav.groups[0]?.items[0]?.id || ""}>
       <div className="min-h-screen">
-        {(role === "ADMIN" || role === "RACE_STAFF") && <CutoffWarningListener />}
+        {role === "RACE_STAFF" && <CutoffWarningListener />}
         <OpsShell groups={nav.groups} homeHref={nav.homeHref} breadcrumbLabel={nav.breadcrumbLabel} footerLabel={nav.footerLabel} footerIcon={nav.footerIcon}>
           {children}
         </OpsShell>

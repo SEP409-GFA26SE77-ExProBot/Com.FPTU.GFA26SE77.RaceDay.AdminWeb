@@ -1,5 +1,6 @@
-import EmergencyWarningsPage from "@/components/emergency/EmergencyWarningsPage";
+import { redirect } from "next/navigation";
 
-export default function RaceStaffEmergencyPage() {
-  return <EmergencyWarningsPage />;
+/** «Khẩn cấp» was merged into «Thông báo» (cut-off tab); keep old bookmarks working. */
+export default function RaceStaffEmergencyRedirectPage() {
+  redirect("/notifications");
 }

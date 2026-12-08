@@ -22,6 +22,7 @@ export type PhotographerJob = {
   etaSeconds: number | null;
   detail: string | null;
   eventId: string;
+  stalled?: boolean;
 };
 
 type PersistedOcrJob = {
@@ -33,10 +34,14 @@ type PersistedOcrJob = {
 type Ctx = {
   job: PhotographerJob | null;
   ocrRunning: boolean;
+  ocrStalled: boolean;
   uploadRunning: boolean;
   startOcrScan: (eventId: string, queuedCount: number) => void;
   /** Sau F5: nếu còn pending mà mất bar → gắn lại thanh tiến trình. */
   resumeOcrIfPending: (eventId: string) => Promise<void>;
+  /** Đồng bộ lại hàng đợi từ BE (dùng khi FE bị treo hoặc muốn kiểm tra trực tiếp). */
+  resyncOcr: (eventId: string) => Promise<number>;
+  resetOcrDock: () => void;
   updateUploadProgress: (patch: {
     eventId: string;
     fileCount: number;
@@ -97,6 +102,10 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
   const ocrSamples = useRef<{ at: number; done: number }[]>([]);
   const ocrRate = useRef<number | null>(null);
   const ocrEtaSmooth = useRef<number | null>(null);
+  const lastProgressSnapshot = useRef<{ left: number; at: number }>({
+    left: -1,
+    at: 0,
+  });
 
   useEffect(() => {
     setMounted(true);
@@ -108,6 +117,14 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
       pollRef.current = null;
     }
   }, []);
+
+  const resetOcrDock = useCallback(() => {
+    pollGeneration.current += 1;
+    clearPersistedOcr();
+    stopOcrPoll();
+    lastProgressSnapshot.current = { left: -1, at: 0 };
+    setJob((cur) => (cur?.kind === "ocr" ? null : cur));
+  }, [stopOcrPoll]);
 
   const finishOcrSuccess = useCallback(
     (eventId: string, target: number) => {
@@ -142,6 +159,7 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
       ocrSamples.current = [];
       ocrRate.current = null;
       ocrEtaSmooth.current = null;
+      lastProgressSnapshot.current = { left: target, at: Date.now() };
       writePersistedOcr({ eventId, target, startedAt });
 
       setJob({
@@ -151,6 +169,7 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
         percent: 2,
         etaSeconds: null,
         detail: `Đã enqueue ${target} ảnh — worker đang xử lý…`,
+        stalled: false,
       });
 
       const gen = ++pollGeneration.current;
@@ -163,12 +182,23 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
           if (gen !== pollGeneration.current) return;
 
           const left = p.total;
+          const now = Date.now();
+          if (left !== lastProgressSnapshot.current.left) {
+            lastProgressSnapshot.current = { left, at: now };
+          }
+          const stalled =
+            left > 0 && now - lastProgressSnapshot.current.at >= 25_000;
+
+          if (left > scanTarget.current) {
+            scanTarget.current = left;
+            writePersistedOcr({ eventId, target: left, startedAt });
+          }
+
           const done = Math.max(0, scanTarget.current - left);
           const pct =
             scanTarget.current > 0
               ? Math.min(99, Math.round((done / scanTarget.current) * 100))
               : 100;
-          const now = Date.now();
           ocrSamples.current.push({ at: now, done });
           ocrSamples.current = ocrSamples.current.filter(
             (s) => now - s.at <= 45_000
@@ -199,10 +229,13 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
           setJob({
             kind: "ocr",
             eventId,
-            label: "Đang scan / OCR",
+            label: stalled ? "OCR đang chờ / chậm" : "Đang scan / OCR",
             percent: Math.max(pct, 5),
             etaSeconds,
-            detail: `Đã xong ~${done}/${scanTarget.current} · còn ${left} pending`,
+            detail: stalled
+              ? `Còn ${left} ảnh chưa nhúc nhích >25s — thử bấm Đồng bộ hoặc Run tiếp`
+              : `Đã xong ~${done}/${scanTarget.current} · còn ${left} pending`,
+            stalled,
           });
 
           if (left === 0) {
@@ -253,6 +286,23 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
     [beginOcrPoll]
   );
 
+  const resyncOcr = useCallback(
+    async (eventId: string): Promise<number> => {
+      if (!eventId) {
+        resetOcrDock();
+        return 0;
+      }
+      const q = await listPhotographerPhotos(eventId, "queue", 1, 1);
+      if (q.total <= 0) {
+        resetOcrDock();
+        return 0;
+      }
+      beginOcrPoll(eventId, q.total, Date.now());
+      return q.total;
+    },
+    [beginOcrPoll, resetOcrDock]
+  );
+
   // F5 / remount: khôi phục từ sessionStorage
   useEffect(() => {
     const saved = readPersistedOcr();
@@ -299,9 +349,12 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
     () => ({
       job,
       ocrRunning: job?.kind === "ocr" && (job.percent ?? 0) < 100,
+      ocrStalled: Boolean(job?.kind === "ocr" && job.stalled),
       uploadRunning: job?.kind === "upload",
       startOcrScan,
       resumeOcrIfPending,
+      resyncOcr,
+      resetOcrDock,
       updateUploadProgress,
       clearUploadJob,
     }),
@@ -309,6 +362,8 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
       job,
       startOcrScan,
       resumeOcrIfPending,
+      resyncOcr,
+      resetOcrDock,
       updateUploadProgress,
       clearUploadJob,
     ]
@@ -323,7 +378,7 @@ export function PhotographerJobProvider({ children }: { children: ReactNode }) {
 }
 
 function PhotographerJobDockPortal() {
-  const { job } = usePhotographerJob();
+  const { job, resyncOcr, resetOcrDock } = usePhotographerJob();
   if (!job || typeof document === "undefined") return null;
 
   return createPortal(
@@ -338,6 +393,24 @@ function PhotographerJobDockPortal() {
           etaSeconds={job.etaSeconds}
           detail={job.detail}
         />
+        {job.kind === "ocr" && job.stalled ? (
+          <div className="flex items-center justify-end gap-2 rounded-b-2xl border-t border-amber-200 bg-amber-50/95 px-3 py-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => void resyncOcr(job.eventId)}
+              className="font-bold text-amber-900 hover:underline"
+            >
+              Đồng bộ BE
+            </button>
+            <button
+              type="button"
+              onClick={resetOcrDock}
+              className="font-semibold text-slate-600 hover:underline"
+            >
+              Ẩn
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>,
     document.body

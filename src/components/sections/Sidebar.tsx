@@ -16,11 +16,11 @@ import {
   Map,
   HeartPulse,
   Siren,
+  Bell,
   Timer,
   Layers,
-  ShieldAlert,
-  Truck,
   FileCheck,
+  Flag,
   Users,
   Scale,
   ShieldCheck,
@@ -42,6 +42,8 @@ import {
   Package,
   Percent,
   UsersRound,
+  MessageSquareWarning,
+  TimerReset,
 } from "lucide-react";
 
 export interface SidebarProps {
@@ -91,14 +93,12 @@ function renderNavIcon(id: string, color: string, isActive: boolean) {
       return <HeartPulse {...iconProps} />;
     case "emergency":
       return <Siren {...iconProps} />;
+    case "notifications":
+      return <Bell {...iconProps} />;
     case "cutoff":
       return <Timer {...iconProps} />;
     case "inventory":
       return <Layers {...iconProps} />;
-    case "contingency":
-      return <ShieldAlert {...iconProps} />;
-    case "broom":
-      return <Truck {...iconProps} />;
     case "approvals":
       return <FileCheck {...iconProps} />;
     case "payouts":
@@ -112,9 +112,16 @@ function renderNavIcon(id: string, color: string, isActive: boolean) {
     case "users":
       return <Users {...iconProps} />;
     case "reconciliation":
+    case "payment-reconciliation":
       return <Scale {...iconProps} />;
     case "audit":
       return <ShieldCheck {...iconProps} />;
+    case "events":
+      return <Flag {...iconProps} />;
+    case "reports":
+      return <MessageSquareWarning {...iconProps} />;
+    case "timing-reports":
+      return <TimerReset {...iconProps} />;
     case "stats":
       return <BarChart3 {...iconProps} />;
     case "assignments":

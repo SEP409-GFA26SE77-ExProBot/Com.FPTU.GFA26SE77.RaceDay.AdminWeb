@@ -5,10 +5,23 @@
 import api from "@/config/axios";
 import type {
   AdminPayoutRequestDto,
+  EventReconciliationDto,
+  EventSettlementDto,
   ManagerSystemErrorRefundDto,
+  PagedSettlementsDto,
+  PlatformReconciliationDto,
+  ReconciliationRunResultDto,
+  ResolveLatePaymentResultDto,
 } from "@/dto/finance.dto";
 
 const MANAGER_FINANCE_API = "api/v1/finance/manager";
+const ADMIN_FINANCE_API = "admin/v1/finance";
+
+export type FinanceOpsScope = "admin" | "manager";
+
+function opsBase(scope: FinanceOpsScope) {
+  return scope === "admin" ? ADMIN_FINANCE_API : MANAGER_FINANCE_API;
+}
 
 export const FINANCE_USE_MOCK =
   process.env.NEXT_PUBLIC_FINANCE_USE_MOCK === "true";
@@ -165,4 +178,65 @@ export async function rejectSystemErrorRefund(
   return api.post(`${MANAGER_FINANCE_API}/system-error-refunds/${id}/reject`, {
     reason,
   });
+}
+
+export async function getPlatformReconciliation(
+  scope: FinanceOpsScope,
+  params?: { eventId?: string; onlyMismatches?: boolean; page?: number; pageSize?: number }
+): Promise<PlatformReconciliationDto> {
+  return api.get(`${opsBase(scope)}/reconciliation`, { params });
+}
+
+export async function getPlatformEventReconciliation(
+  scope: FinanceOpsScope,
+  eventId: string,
+  page = 1,
+  pageSize = 20
+): Promise<EventReconciliationDto> {
+  return api.get(`${opsBase(scope)}/reconciliation/events/${eventId}`, {
+    params: { page, pageSize },
+  });
+}
+
+export async function runPaymentReconciliation(
+  scope: FinanceOpsScope,
+  body?: { eventId?: string; lookbackDays?: number }
+): Promise<ReconciliationRunResultDto> {
+  return api.post(`${opsBase(scope)}/reconciliation/run`, body ?? {});
+}
+
+export async function resolveLatePayment(
+  scope: FinanceOpsScope,
+  paymentId: string,
+  mode: "auto" | "refund" = "auto"
+): Promise<ResolveLatePaymentResultDto> {
+  return api.post(
+    `${opsBase(scope)}/reconciliation/late-payments/${paymentId}/resolve`,
+    { mode }
+  );
+}
+
+export async function listPlatformSettlements(
+  scope: FinanceOpsScope,
+  params?: { status?: string; search?: string; page?: number; pageSize?: number }
+): Promise<PagedSettlementsDto> {
+  return api.get(`${opsBase(scope)}/settlements`, { params });
+}
+
+export async function getPlatformEventSettlement(
+  scope: FinanceOpsScope,
+  eventId: string
+): Promise<EventSettlementDto> {
+  return api.get(`${opsBase(scope)}/settlements/${eventId}`);
+}
+
+export function getSettlementsExportUrl(
+  scope: FinanceOpsScope,
+  params?: { status?: string; search?: string }
+): string {
+  const q = new URLSearchParams();
+  if (params?.status && params.status !== "all") q.set("status", params.status);
+  if (params?.search?.trim()) q.set("search", params.search.trim());
+  const qs = q.toString();
+  return `/api/backend/${opsBase(scope)}/settlements/export${qs ? `?${qs}` : ""}`;
 }

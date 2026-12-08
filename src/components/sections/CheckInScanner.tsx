@@ -5,9 +5,11 @@ import { Scanner } from "@yudiel/react-qr-scanner";
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Keyboard,
   Loader2,
   MapPin,
+  PackageCheck,
   QrCode,
   RefreshCw,
   WifiOff,
@@ -15,11 +17,17 @@ import {
 import { RouteTab } from "@/context/ActiveTabContext";
 import ManualRecordPanel from "./ManualRecordPanel";
 import {
+  CheckInError,
+  KIT_OUTSIDE_WINDOW,
   checkInRegistration,
+  confirmKitCollected,
+  getKitPickup,
   listEventCheckIns,
   listMyStaffAssignments,
   type CheckInListItem,
+  type CheckInRequest,
   type CheckInResult,
+  type KitPickupInfo,
   type StaffAssignmentDto,
 } from "@/api/check-in";
 import {
@@ -36,6 +44,24 @@ import {
 import { getApiErrorMessage } from "@/lib/error";
 import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
 
+type CheckInPayload = Pick<CheckInRequest, "bib" | "qrPayload" | "idNumber" | "outsideWindowReason">;
+
+/** Lý do mặc định khi đồng bộ lượt quét offline rơi ngoài giờ nhận kit. */
+const OFFLINE_REASON = "Phát kit lúc mất mạng, đồng bộ sau";
+
+/** "yyyy-MM-ddTHH:mm" → "HH:mm dd/MM". */
+function formatKitTime(local: string | null) {
+  if (!local) return "";
+  const [date, time] = local.split("T");
+  const [, m, d] = (date ?? "").split("-");
+  return `${time ?? ""} ${d}/${m}`;
+}
+
+function shirtLine(r: CheckInResult) {
+  const parts = [r.shirtType, r.shirtSize ? `size ${r.shirtSize}` : null, r.shirtColor].filter(Boolean);
+  return parts.length ? `Áo ${parts.join(" · ")}` : null;
+}
+
 function formatDt(iso: string) {
   try {
     return new Date(iso).toLocaleString("vi-VN");
@@ -47,7 +73,15 @@ function formatDt(iso: string) {
 export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" }) {
   const [assignment, setAssignment] = useState<StaffAssignmentDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [manualBib, setManualBib] = useState("");
+  /** registrationId đang gửi «Xác nhận đã nhận kit». */
+  const [kitBusy, setKitBusy] = useState<string | null>(null);
+  const [kit, setKit] = useState<KitPickupInfo | null>(null);
+  const [proxyOn, setProxyOn] = useState(false);
+  const [proxyName, setProxyName] = useState("");
+  const [proxyId, setProxyId] = useState("");
+  /** Lượt quét bị chặn vì ngoài giờ nhận kit: chờ staff nhập lý do rồi gửi lại. */
+  const [outside, setOutside] = useState<{ payload: CheckInPayload; message: string } | null>(null);
+  const [outsideReason, setOutsideReason] = useState("");
   const [rightTab, setRightTab] = useState<"list" | "record">("list");
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -55,7 +89,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   const [last, setLast] = useState<CheckInResult | null>(null);
   const [list, setList] = useState<CheckInListItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
-  const [listFilter, setListFilter] = useState<"all" | "in" | "out">("all");
+  const [listFilter, setListFilter] = useState<"all" | "in" | "out" | "nokit">("all");
   const [online, setOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const cooldownRef = useRef(false);
@@ -137,7 +171,14 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       try {
         for (const p of [...q].reverse()) {
           try {
-            await checkInRegistration({ eventId: eid, bib: p.bib });
+            const body = { eventId: eid, bib: p.bib, capturedAtUtc: p.createdAtUtc };
+            try {
+              await checkInRegistration(body);
+            } catch (e) {
+              // Lượt quét lúc mất mạng không kiểm được giờ nhận kit: gửi lại kèm lý do mặc định.
+              if (!(e instanceof CheckInError && e.code === KIT_OUTSIDE_WINDOW)) throw e;
+              await checkInRegistration({ ...body, outsideWindowReason: OFFLINE_REASON });
+            }
             removePending(eid, p.id);
           } catch (e) {
             if (isProbablyOffline(e)) break;
@@ -163,6 +204,21 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   }, [eventId, loadList]);
 
   useEffect(() => {
+    if (!eventId) return;
+    let cancelled = false;
+    getKitPickup(eventId)
+      .then((info) => {
+        if (!cancelled) setKit(info);
+      })
+      .catch(() => {
+        /* Chỉ để hiển thị giờ nhận kit; check-in vẫn chạy được. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId]);
+
+  useEffect(() => {
     const syncOnline = () => {
       const on = typeof navigator !== "undefined" ? navigator.onLine : true;
       setOnline(on);
@@ -178,12 +234,26 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   }, [eventId, flushQueue]);
 
   const submit = useCallback(
-    async (payload: { bib?: string; qrPayload?: string }) => {
+    async (payload: CheckInPayload) => {
       if (!eventId.trim()) {
         setError("Chưa có giải được phân công.");
         return;
       }
       if (cooldownRef.current || busy) return;
+      if (payload.idNumber && !navigator.onLine) {
+        // Máy không lưu CCCD của VĐV → không tra offline được.
+        setError("Check-in bằng CCCD cần kết nối mạng. Khi mất mạng, hãy quét QR.");
+        return;
+      }
+      const proxy = proxyOn ? { name: proxyName.trim(), id: proxyId.trim() } : null;
+      if (proxy && (!proxy.name || !proxy.id)) {
+        setError("Nhận hộ: nhập đủ họ tên và số CCCD của người nhận.");
+        return;
+      }
+      if (proxy && !navigator.onLine) {
+        setError("Nhận hộ cần kết nối mạng để ghi CCCD người nhận.");
+        return;
+      }
       cooldownRef.current = true;
       setBusy(true);
       setError(null);
@@ -195,7 +265,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             qrPayload: payload.qrPayload,
           });
           setLast(result);
-          if (payload.bib) setManualBib("");
           applyList(eventId, readCachedCheckInList(eventId));
           return;
         }
@@ -205,11 +274,30 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             eventId: eventId.trim(),
             bib: payload.bib,
             qrPayload: payload.qrPayload,
+            idNumber: payload.idNumber,
+            proxyName: proxy?.name,
+            proxyIdNumber: proxy?.id,
+            outsideWindowReason: payload.outsideWindowReason,
           });
           setLast(result);
-          if (payload.bib) setManualBib("");
+          setOutside(null);
+          setOutsideReason("");
+          if (proxy) {
+            setProxyOn(false);
+            setProxyName("");
+            setProxyId("");
+          }
           await loadList(eventId);
         } catch (e) {
+          if (e instanceof CheckInError && e.code === KIT_OUTSIDE_WINDOW) {
+            setLast(null);
+            setOutside({ payload, message: e.message });
+            return;
+          }
+          if (payload.idNumber && isProbablyOffline(e)) {
+            setOnline(false);
+            throw new Error("Check-in bằng CCCD cần kết nối mạng. Khi mất mạng, hãy quét QR.");
+          }
           if (isProbablyOffline(e)) {
             const result = offlineCheckIn({
               eventId: eventId.trim(),
@@ -217,7 +305,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               qrPayload: payload.qrPayload,
             });
             setLast(result);
-            if (payload.bib) setManualBib("");
             applyList(eventId, readCachedCheckInList(eventId));
             setOnline(false);
             return;
@@ -238,7 +325,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
         }, 1600);
       }
     },
-    [eventId, busy, loadList, applyList]
+    [eventId, busy, loadList, applyList, proxyOn, proxyName, proxyId]
   );
 
   const onScan = useCallback(
@@ -247,7 +334,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       if (!raw) return;
       if (raw === "[object Object]") {
         setError(
-          "QR vé lỗi. VĐV mở lại vé trong «Đăng ký của tôi», hoặc nhập BIB."
+          "QR vé lỗi. VĐV mở lại vé trong «Đăng ký của tôi», hoặc tra CCCD ở tab «Ghi thủ công»."
         );
         return;
       }
@@ -256,18 +343,41 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
     [submit]
   );
 
-  const onManual = () => {
-    const bib = manualBib.trim();
-    if (!bib) {
-      setError("Nhập số BIB.");
-      return;
-    }
-    void submit({ bib });
-  };
+  /** Bước 2 sau check-in: staff xác nhận đã trao kit (ghi riêng, cần mạng). */
+  const confirmKit = useCallback(
+    async (registrationId: string) => {
+      if (!eventId || kitBusy) return;
+      if (!navigator.onLine) {
+        setError("Xác nhận nhận kit cần kết nối mạng.");
+        return;
+      }
+      setKitBusy(registrationId);
+      setError(null);
+      try {
+        const res = await confirmKitCollected(eventId, registrationId);
+        setLast((prev) =>
+          prev && prev.registrationId === registrationId
+            ? { ...prev, kitCollectedAtUtc: res.kitCollectedAtUtc }
+            : prev
+        );
+        setList((prev) =>
+          prev.map((x) =>
+            x.registrationId === registrationId ? { ...x, kitCollectedAtUtc: res.kitCollectedAtUtc } : x
+          )
+        );
+      } catch (e) {
+        setError(getApiErrorMessage(e, "Không xác nhận được nhận kit."));
+      } finally {
+        setKitBusy(null);
+      }
+    },
+    [eventId, kitBusy]
+  );
 
   const filtered = useMemo(() => {
     if (listFilter === "in") return list.filter((x) => x.checkedIn);
     if (listFilter === "out") return list.filter((x) => !x.checkedIn);
+    if (listFilter === "nokit") return list.filter((x) => !x.kitCollectedAtUtc);
     return list;
   }, [list, listFilter]);
 
@@ -298,6 +408,22 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             <RefreshCw className="h-3.5 w-3.5" /> Làm mới
           </button>
         </div>
+
+        {kit?.opensAtLocal ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
+            <span>
+              Giờ nhận kit: <strong className="text-slate-900">{formatKitTime(kit.opensAtLocal)} → {formatKitTime(kit.closesAtLocal)}</strong>
+              {kit.isDefault ? " (mặc định)" : ""}
+            </span>
+            {kit.location ? (
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5 text-slate-500" aria-hidden /> {kit.location}
+              </span>
+            ) : null}
+            <span className="text-slate-500">Ngoài giờ cần nhập lý do.</span>
+          </div>
+        ) : null}
 
         {!online || pendingCount > 0 ? (
           <div
@@ -382,37 +508,93 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               )}
             </div>
 
-            <div className="flex shrink-0 gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Keyboard className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <p className="flex shrink-0 items-center gap-1.5 text-[11px] text-slate-500">
+              <Keyboard className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              VĐV không có QR? Tra bằng CCCD ở tab «Ghi thủ công».
+            </p>
+
+            <div className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+              <label className="flex items-center gap-2 font-semibold text-slate-800">
                 <input
-                  value={manualBib}
-                  onChange={(e) => setManualBib(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") onManual();
-                  }}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-label="Số BIB"
-                  placeholder="QR lỗi? Nhập số BIB, VD: 1001"
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-3 text-sm font-semibold outline-none focus:border-orange-500/50 focus:ring-2 focus:ring-orange-500/20"
+                  type="checkbox"
+                  checked={proxyOn}
+                  onChange={(e) => setProxyOn(e.target.checked)}
                   disabled={busy || !eventId}
+                  className="h-4 w-4 accent-orange-500"
                 />
-              </div>
-              <button
-                type="button"
-                onClick={onManual}
-                disabled={busy || !eventId}
-                className="inline-flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-orange-500 to-red-600 px-4 text-sm font-bold text-white disabled:opacity-50"
-              >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "OK"}
-              </button>
+                Người khác nhận hộ
+              </label>
+              {proxyOn ? (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <input
+                    value={proxyName}
+                    onChange={(e) => setProxyName(e.target.value.slice(0, 150))}
+                    autoComplete="off"
+                    aria-label="Họ tên người nhận hộ"
+                    placeholder="Họ tên người nhận hộ"
+                    className="h-9 rounded-lg border border-slate-200 px-2.5 text-sm"
+                    disabled={busy}
+                  />
+                  <input
+                    value={proxyId}
+                    onChange={(e) => setProxyId(e.target.value.slice(0, 40))}
+                    autoComplete="off"
+                    inputMode="text"
+                    aria-label="Số CCCD người nhận hộ"
+                    placeholder="Số CCCD người nhận hộ"
+                    className="h-9 rounded-lg border border-slate-200 px-2.5 text-sm"
+                    disabled={busy}
+                  />
+                </div>
+              ) : null}
             </div>
 
             {error ? (
               <div className="flex shrink-0 items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-800">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 {error}
+              </div>
+            ) : null}
+
+            {outside ? (
+              <div role="alertdialog" aria-label="Phát kit ngoài giờ" className="shrink-0 space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
+                <p className="flex items-start gap-2 font-semibold">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                  {outside.message}
+                </p>
+                <textarea
+                  value={outsideReason}
+                  onChange={(e) => setOutsideReason(e.target.value.slice(0, 500))}
+                  rows={2}
+                  aria-label="Lý do phát kit ngoài giờ"
+                  placeholder="Lý do, VD: VĐV ở tỉnh xa, BTC đồng ý phát sớm"
+                  className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-sm"
+                  disabled={busy}
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOutside(null);
+                      setOutsideReason("");
+                    }}
+                    disabled={busy}
+                    className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold"
+                  >
+                    Huỷ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cooldownRef.current = false;
+                      void submit({ ...outside.payload, outsideWindowReason: outsideReason.trim() });
+                    }}
+                    disabled={busy || !outsideReason.trim()}
+                    className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white disabled:opacity-50"
+                  >
+                    Vẫn phát kit
+                  </button>
+                </div>
               </div>
             ) : null}
 
@@ -449,6 +631,45 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     {last.distanceLabel ? ` · ${last.distanceLabel}` : ""} ·{" "}
                     {formatDt(last.checkedInAtUtc)}
                   </p>
+                  {last.status !== "pending_sync" ? (
+                    <p className="text-[11px] font-semibold text-slate-800">
+                      Phát: BIB {last.bibNumber}
+                      {shirtLine(last) ? ` · ${shirtLine(last)}` : ""}
+                    </p>
+                  ) : null}
+                  {last.proxyName ? (
+                    <p className="text-[11px] text-slate-700">
+                      Nhận hộ: {last.proxyName}
+                      {last.proxyIdNumberLast4 ? ` (CCCD …${last.proxyIdNumberLast4})` : ""}
+                    </p>
+                  ) : null}
+                  {last.outsideWindow ? (
+                    <p className="text-[11px] text-amber-800">
+                      Ngoài giờ nhận kit{last.outsideWindowReason ? `: ${last.outsideWindowReason}` : ""}
+                    </p>
+                  ) : null}
+                  {last.status === "pending_sync" ? (
+                    <p className="text-[11px] text-sky-800">Xác nhận nhận kit sau khi đồng bộ.</p>
+                  ) : last.kitCollectedAtUtc ? (
+                    <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                      <PackageCheck className="h-3.5 w-3.5" aria-hidden />
+                      Đã nhận kit · {formatDt(last.kitCollectedAtUtc)}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void confirmKit(last.registrationId)}
+                      disabled={kitBusy === last.registrationId}
+                      className="mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      {kitBusy === last.registrationId ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <PackageCheck className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                      Xác nhận đã nhận kit
+                    </button>
+                  )}
                 </div>
               </div>
             ) : null}
@@ -481,7 +702,11 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
 
             {rightTab === "record" ? (
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                <ManualRecordPanel />
+                <ManualRecordPanel
+                  busy={busy}
+                  disabled={!eventId}
+                  onSubmit={(idNumber) => submit({ idNumber })}
+                />
               </div>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col p-4">
@@ -496,6 +721,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                         ["all", "Tất cả"],
                         ["in", "Đã CI"],
                         ["out", "Chưa"],
+                        ["nokit", "Chưa nhận kit"],
                       ] as const
                     ).map(([k, label]) => (
                       <button
@@ -563,6 +789,30 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                                 ? formatDt(r.checkedInAtUtc)
                                 : "—"}
                             </p>
+                            {r.kitNotReceivedReportedAtUtc ? (
+                              <p className="mt-0.5 text-[10px] font-bold text-red-600">VĐV báo chưa nhận kit</p>
+                            ) : null}
+                            {r.checkedIn && r.status !== "pending_sync" ? (
+                              r.kitCollectedAtUtc ? (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  <PackageCheck className="h-3 w-3" aria-hidden /> Đã nhận kit
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void confirmKit(r.registrationId)}
+                                  disabled={kitBusy === r.registrationId}
+                                  className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                                >
+                                  {kitBusy === r.registrationId ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                                  ) : (
+                                    <PackageCheck className="h-3 w-3" aria-hidden />
+                                  )}
+                                  Đã nhận kit
+                                </button>
+                              )
+                            ) : null}
                           </div>
                         </li>
                       ))}
