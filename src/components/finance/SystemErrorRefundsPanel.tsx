@@ -285,7 +285,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     }
   };
 
-  const transferMemo = detail ? `RDR${detail.id.replaceAll("-", "")}` : "";
+  const transferMemo = detail ? `HOAN TIEN RUNNER ${detail.id.replaceAll("-", "")}` : "";
   const canShowQr = Boolean(detail?.bankAccount
     && /^[0-9]{6}$/.test(detail.bankAccount.bin || "")
     && /^[0-9]{6,19}$/.test(detail.bankAccount.accountNumber)

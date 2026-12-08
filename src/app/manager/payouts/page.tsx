@@ -140,6 +140,8 @@ export default function ManagerPayoutsPage() {
     }
   };
 
+  const transferMemo = dialog ? `GIAI NGAN BTC ${dialog.row.id.replaceAll("-", "")}` : "";
+
   return (
     <RouteTab tab="payouts">
       <div className="animate-slide-up">
@@ -376,12 +378,12 @@ export default function ManagerPayoutsPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img key={dialog.row.id} referrerPolicy="no-referrer" width={260} height={260}
                     className="mx-auto max-w-full" alt="QR chuyển khoản giải ngân cho organizer"
-                    src={`https://img.vietqr.io/image/${encodeURIComponent(dialog.row.bankAccount.bin)}-${encodeURIComponent(dialog.row.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(dialog.row.amount)}&addInfo=${encodeURIComponent(`RD${dialog.row.id.replaceAll("-", "")}`)}`}
+                    src={`https://img.vietqr.io/image/${encodeURIComponent(dialog.row.bankAccount.bin)}-${encodeURIComponent(dialog.row.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(dialog.row.amount)}&addInfo=${encodeURIComponent(transferMemo)}`}
                     onError={e => { e.currentTarget.hidden = true; }} />
-                  <p className="text-xs">Nội dung: <span className="break-all font-mono">RD{dialog.row.id.replaceAll("-", "")}</span></p>
+                  <p className="text-xs">Nội dung: <span className="break-all font-mono">{transferMemo}</span></p>
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(dialog.row.bankAccount.accountNumber)}>Sao chép STK</Button>
-                    <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(`RD${dialog.row.id.replaceAll("-", "")}`)}>Sao chép nội dung</Button>
+                    <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(transferMemo)}>Sao chép nội dung</Button>
                   </div>
                   <p className="text-xs text-muted-foreground">Kiểm tra tên người nhận và số tiền trong app ngân hàng. Nếu QR không tải được, dùng thông tin chuyển khoản hiển thị ở đây.</p>
                 </div> : <p role="alert" className="text-sm text-amber-700">Yêu cầu cũ chưa có mã ngân hàng đã xác minh. Vui lòng từ chối để organizer kiểm tra tài khoản và gửi yêu cầu mới.</p>}
