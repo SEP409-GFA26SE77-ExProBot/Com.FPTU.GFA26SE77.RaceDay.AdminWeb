@@ -628,12 +628,90 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                   {detail.receiptUrl ? <a href={detail.receiptUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sky-700 underline">Xem biên nhận chuyển khoản</a> : null}
                 </div>
                 {detailMode === "transfer" ? (
-                  <div className="space-y-2 rounded-xl border p-3 text-sm">
-                    <p>Chỉ xác nhận sau khi đã chuyển {money(detail.refundAmount)} vào đúng tài khoản phía trên. Hệ thống ghi nhận khoản hoàn, không thực hiện chuyển tiền.</p>
-                    <label htmlFor="refund-receipt" className="block font-semibold">URL biên nhận chuyển khoản *</label>
-                    <input id="refund-receipt" type="url" required maxLength={2000} value={receiptUrl}
-                      onChange={(e) => setReceiptUrl(e.target.value)} disabled={Boolean(busyId)}
-                      placeholder="https://…" className="min-h-11 w-full rounded-xl border bg-background px-3 py-2" />
+                  <div className="space-y-3 rounded-xl border border-border p-3 text-sm">
+                    <p>
+                      Chỉ xác nhận sau khi đã chuyển{" "}
+                      <strong>{money(detail.refundAmount)}</strong> vào đúng tài
+                      khoản phía trên. Hệ thống ghi nhận khoản hoàn, không tự
+                      động trích tiền.
+                    </p>
+                    {detail.bankAccount?.bin ? (
+                      <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3 text-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          key={detail.id}
+                          referrerPolicy="no-referrer"
+                          width={240}
+                          height={240}
+                          className="mx-auto max-w-full rounded-lg bg-white p-2"
+                          alt="QR chuyển khoản hoàn tiền cho VĐV"
+                          src={`https://img.vietqr.io/image/${encodeURIComponent(detail.bankAccount.bin)}-${encodeURIComponent(detail.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(detail.refundAmount)}&addInfo=${encodeURIComponent(`RDRF${detail.id.replaceAll("-", "")}`)}`}
+                          onError={(e) => {
+                            e.currentTarget.hidden = true;
+                          }}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Nội dung CK:{" "}
+                          <span className="break-all font-mono text-foreground">
+                            RDRF{detail.id.replaceAll("-", "")}
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(
+                                detail.bankAccount!.accountNumber
+                              );
+                              toastSuccess("Đã sao chép số tài khoản.");
+                            }}
+                          >
+                            Sao chép STK
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(
+                                `RDRF${detail.id.replaceAll("-", "")}`
+                              );
+                              toastSuccess("Đã sao chép nội dung chuyển khoản.");
+                            }}
+                          >
+                            Sao chép nội dung
+                          </Button>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Kiểm tra đúng tên người nhận và số tiền trong app ngân
+                          hàng trước khi chuyển.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                        Yêu cầu chưa có mã BIN ngân hàng — hãy chuyển khoản theo
+                        thông tin tài khoản phía trên rồi dán URL biên nhận.
+                      </p>
+                    )}
+                    <label
+                      htmlFor="refund-receipt"
+                      className="block font-semibold"
+                    >
+                      URL biên nhận chuyển khoản *
+                    </label>
+                    <input
+                      id="refund-receipt"
+                      type="url"
+                      required
+                      maxLength={2000}
+                      value={receiptUrl}
+                      onChange={(e) => setReceiptUrl(e.target.value)}
+                      disabled={Boolean(busyId)}
+                      placeholder="https://…"
+                      className="min-h-11 w-full rounded-xl border bg-background px-3 py-2"
+                    />
                   </div>
                 ) : null}
 

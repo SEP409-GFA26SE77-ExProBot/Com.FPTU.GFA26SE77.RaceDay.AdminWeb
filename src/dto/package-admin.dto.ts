@@ -7,6 +7,9 @@ export interface PackageDurationOptionDto {
   price: number;
   status: "active" | "inactive" | string;
   sortOrder: number;
+  effectiveFromUtc?: string | null;
+  effectiveToUtc?: string | null;
+  usageCount?: number;
   createdAtUtc: string;
   updatedAtUtc: string;
 }
@@ -18,6 +21,9 @@ export interface PackageCapacityOptionDto {
   addOnFee: number;
   status: "active" | "inactive" | string;
   sortOrder: number;
+  effectiveFromUtc?: string | null;
+  effectiveToUtc?: string | null;
+  usageCount?: number;
   createdAtUtc: string;
   updatedAtUtc: string;
 }
@@ -40,6 +46,8 @@ export interface CreatePackageDurationBody {
   months: number;
   price: number;
   sortOrder?: number | null;
+  effectiveFromUtc?: string | null;
+  effectiveToUtc?: string | null;
 }
 
 export interface UpdatePackageDurationBody {
@@ -47,6 +55,10 @@ export interface UpdatePackageDurationBody {
   price?: number | null;
   sortOrder?: number | null;
   active?: boolean | null;
+  effectiveFromUtc?: string | null;
+  clearEffectiveFrom?: boolean;
+  effectiveToUtc?: string | null;
+  clearEffectiveTo?: boolean;
 }
 
 export interface CreatePackageCapacityBody {
@@ -54,6 +66,8 @@ export interface CreatePackageCapacityBody {
   maxParticipants: number;
   addOnFee: number;
   sortOrder?: number | null;
+  effectiveFromUtc?: string | null;
+  effectiveToUtc?: string | null;
 }
 
 export interface UpdatePackageCapacityBody {
@@ -61,6 +75,10 @@ export interface UpdatePackageCapacityBody {
   addOnFee?: number | null;
   sortOrder?: number | null;
   active?: boolean | null;
+  effectiveFromUtc?: string | null;
+  clearEffectiveFrom?: boolean;
+  effectiveToUtc?: string | null;
+  clearEffectiveTo?: boolean;
 }
 
 export interface CreatePromoCodeBody {

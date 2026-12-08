@@ -6,34 +6,48 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
+  Clock,
   Loader2,
   Play,
   RefreshCw,
   RotateCcw,
   ScanSearch,
+  XCircle,
 } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
 import {
-  PhotoPager,
-  PAGE_SIZE,
-} from "@/components/photographer/PhotoPager";
+  PhotographerPageHeader,
+  PhotoStatusBadge,
+} from "@/components/photographer/PhotographerChrome";
+import { PhotoPager, PAGE_SIZE } from "@/components/photographer/PhotoPager";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import { usePhotographerJob } from "@/context/PhotographerJobContext";
 import {
+  allBibs,
   discardReasonLabel,
   formatConfidence,
   getPhotographerPhotoAnalytics,
   listPhotographerPhotos,
   ocrBatchRates,
-  primaryBib,
   processPendingPhotos,
-  statusLabel,
+  restorePhoto,
   type PhotoAnalyticsDto,
   type PhotoListItemDto,
 } from "@/api/photo";
 import { mediaOpenUrl } from "@/lib/media-url";
 import { toastError, toastInfo, toastSuccess, toastWarn } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 
 type PagedSlice = { items: PhotoListItemDto[]; total: number; page: number };
 type ListTab = "pending" | "failed" | "matched" | "discarded";
@@ -73,6 +87,7 @@ function PhotographerOcrInner() {
   const [analytics, setAnalytics] = useState<PhotoAnalyticsDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [loadingLists, setLoadingLists] = useState(false);
   const [listTab, setListTab] = useState<ListTab>(initialTab);
 
@@ -159,7 +174,6 @@ function PhotographerOcrInner() {
     };
   }, [eventId, pending.page, failed.page, matched.page, discarded.page]);
 
-  // Soft refresh lists while OCR job runs in layout context
   useEffect(() => {
     if (!eventId || !ocrRunning) return;
     const id = setInterval(() => {
@@ -244,6 +258,26 @@ function PhotographerOcrInner() {
     }
   };
 
+  const onRestore = async (photoId: string) => {
+    if (!eventId) return;
+    setRestoringId(photoId);
+    try {
+      await restorePhoto(eventId, photoId);
+      toastSuccess("Đã khôi phục ảnh về hàng chờ OCR (Chờ OCR).");
+      await refresh(
+        eventId,
+        1,
+        failed.page,
+        matched.page,
+        discarded.page
+      );
+    } catch (e) {
+      toastError(e, "Khôi phục ảnh thất bại.");
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   const activeSlice =
     listTab === "matched"
       ? matched
@@ -262,60 +296,57 @@ function PhotographerOcrInner() {
 
   return (
     <RouteTab tab="ocr">
-      <div className="mx-auto max-w-5xl space-y-5 px-1 py-2 animate-slide-up">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">
-              <ScanSearch className="h-7 w-7 text-cyan-500" />
-              Nhận diện BIB
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Enqueue tối đa 500 ảnh/lần → OCR worker → khớp roster BIB. Có thể bấm
-              Run tiếp cho ảnh mới/ảnh lỗi hoặc Đồng bộ nếu FE treo.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {ocrRunning || queueActive > 0 ? (
-              <button
+      <div className="mx-auto max-w-6xl space-y-5 px-1 py-2 animate-slide-up">
+        <PhotographerPageHeader
+          icon={ScanSearch}
+          title="Nhận diện BIB"
+          description="Đưa ảnh vào hệ thống nhận diện tự động (tối đa 500 ảnh/lần) và đối chiếu danh sách BIB của giải. Có thể bấm Run tiếp hoặc Đồng bộ trạng thái nếu tiến trình hiển thị bị chững."
+          actions={
+            <>
+              {ocrRunning || queueActive > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!eventId || syncing}
+                  onClick={() => void onResync()}
+                  className="min-h-11"
+                >
+                  <RefreshCw
+                    className={cn("size-4", syncing && "animate-spin")}
+                  />
+                  Đồng bộ trạng thái
+                </Button>
+              ) : null}
+              {failed.total > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!eventId || busy}
+                  onClick={() => void onProcess("failed")}
+                  className="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10"
+                >
+                  <RotateCcw className="size-4" />
+                  Chạy lại ảnh lỗi ({failed.total})
+                </Button>
+              ) : null}
+              <Button
                 type="button"
-                disabled={!eventId || syncing}
-                onClick={() => void onResync()}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm hover:border-cyan-300 hover:text-cyan-800 disabled:opacity-50"
+                disabled={!eventId || busy || runnableCount === 0}
+                onClick={() => void onProcess("all")}
+                className="min-h-11 bg-cyan-600 text-white hover:bg-cyan-500"
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
-                />
-                Đồng bộ trạng thái
-              </button>
-            ) : null}
-            {failed.total > 0 ? (
-              <button
-                type="button"
-                disabled={!eventId || busy}
-                onClick={() => void onProcess("failed")}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800 shadow-sm hover:bg-rose-100 disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Chạy lại ảnh lỗi ({failed.total})
-              </button>
-            ) : null}
-            <button
-              type="button"
-              disabled={!eventId || busy || runnableCount === 0}
-              onClick={() => void onProcess("all")}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
-              {ocrRunning || queueActive > 0
-                ? `Run tiếp (${runnableCount})`
-                : `Chạy OCR (${runnableCount})`}
-            </button>
-          </div>
-        </div>
+                {busy ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Play className="size-4" />
+                )}
+                {ocrRunning || queueActive > 0
+                  ? `Run tiếp (${runnableCount})`
+                  : `Chạy OCR (${runnableCount})`}
+              </Button>
+            </>
+          }
+        />
 
         <AssignmentBanner
           assignment={assignment}
@@ -328,153 +359,217 @@ function PhotographerOcrInner() {
         />
 
         {ocrStalled || stuckCount > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-200"
+          >
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <div>
                 <p className="font-bold">
                   Phát hiện tiến trình OCR chậm hoặc có ảnh kẹt ({stuckCount} ảnh
                   kẹt &gt;4 phút trên worker)
                 </p>
-                <p className="text-xs text-amber-900/90">
-                  Bấm «Đồng bộ trạng thái» để làm mới thanh tiến trình FE, hoặc «Run
-                  tiếp» để đưa lại các ảnh đang kẹt/lỗi vào hàng đợi ngay lập tức.
+                <p className="text-xs opacity-90">
+                  Bấm «Đồng bộ trạng thái» để cập nhật lại thanh tiến trình, hoặc «Khôi
+                  phục &amp; Run tiếp» để đưa lại các ảnh đang kẹt/lỗi vào hàng đợi.
                 </p>
               </div>
             </div>
-            <div className="flex gap-2">
-              <button
+            <div className="flex flex-wrap gap-2">
+              <Button
                 type="button"
+                size="sm"
+                variant="outline"
                 disabled={syncing}
                 onClick={() => void onResync()}
-                className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
               >
                 Đồng bộ ngay
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="sm"
                 disabled={busy}
                 onClick={() => void onProcess("all")}
-                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                className="bg-amber-600 text-white hover:bg-amber-700"
               >
                 Khôi phục &amp; Run tiếp
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <section
+          aria-label="Tổng quan trạng thái OCR"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+        >
           <button
             type="button"
             onClick={() => setListTab("pending")}
-            className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition hover:border-cyan-300"
+            className={cn(
+              "rounded-2xl border bg-card p-4 text-left shadow-sm transition hover:border-cyan-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
+              listTab === "pending" ? "border-cyan-500/60" : "border-border"
+            )}
           >
-            <p className="text-2xl font-extrabold text-amber-600">
-              {pending.total}
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Chờ / Queue</span>
+              <Clock className="size-4 text-amber-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
+              {pending.total.toLocaleString("vi-VN")}
             </p>
-            <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              Chờ / Queue {queueActive > 0 ? `(${queueActive} chạy)` : ""}
-            </p>
+            {queueActive > 0 ? (
+              <p className="mt-0.5 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
+                {queueActive} ảnh đang chạy worker
+              </p>
+            ) : null}
           </button>
+
           <button
             type="button"
             onClick={() => setListTab("failed")}
-            className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition hover:border-rose-300"
+            className={cn(
+              "rounded-2xl border bg-card p-4 text-left shadow-sm transition hover:border-destructive/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
+              listTab === "failed" ? "border-destructive/60" : "border-border"
+            )}
           >
-            <p className="text-2xl font-extrabold text-rose-600">
-              {failed.total}
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Lỗi kỹ thuật</span>
+              <AlertTriangle className="size-4 text-rose-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
+              {failed.total.toLocaleString("vi-VN")}
             </p>
-            <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              Lỗi kỹ thuật (Retry được)
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Có thể bấm chạy lại
             </p>
           </button>
+
           <button
             type="button"
             onClick={() => setListTab("matched")}
-            className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition hover:border-emerald-300"
+            className={cn(
+              "rounded-2xl border bg-card p-4 text-left shadow-sm transition hover:border-emerald-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
+              listTab === "matched" ? "border-emerald-500/60" : "border-border"
+            )}
           >
-            <p className="text-2xl font-extrabold text-emerald-600">
-              {matched.total}
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Đã khớp BIB</span>
+              <CheckCircle2 className="size-4 text-emerald-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
+              {matched.total.toLocaleString("vi-VN")}
             </p>
-            <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              Đã khớp
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Sẵn sàng xuất bản
             </p>
           </button>
+
           <Link
             href="/photographer/corrections"
-            className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition hover:border-amber-300"
+            className="rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-amber-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
           >
-            <p className="text-2xl font-extrabold text-amber-700">
-              {reviewTotal}
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Cần review</span>
+              <ArrowRight className="size-4 text-amber-500" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+              {reviewTotal.toLocaleString("vi-VN")}
             </p>
-            <p className="mt-1 inline-flex items-center justify-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-              Cần review <ArrowRight className="h-3 w-3" />
+            <p className="mt-0.5 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
+              Mở hàng sửa BIB →
             </p>
           </Link>
+
           <button
             type="button"
             onClick={() => setListTab("discarded")}
-            className="rounded-2xl border border-slate-200 bg-white p-4 text-center shadow-sm transition hover:border-slate-300"
+            className={cn(
+              "rounded-2xl border bg-card p-4 text-left shadow-sm transition hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500",
+              listTab === "discarded" ? "border-foreground/30" : "border-border"
+            )}
           >
-            <p className="text-2xl font-extrabold text-slate-600">
-              {discarded.total}
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Đã loại</span>
+              <XCircle className="size-4 text-muted-foreground" />
+            </div>
+            <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
+              {discarded.total.toLocaleString("vi-VN")}
             </p>
-            <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              Đã loại
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Không BIB / bị loại
             </p>
           </button>
-        </div>
+        </section>
 
         {rates.processed > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-sm">
             <div>
-              <p className="font-extrabold text-slate-900">
-                Tỉ lệ batch (đã xử lý {rates.processed})
+              <p className="font-extrabold text-foreground">
+                Chất lượng batch (đã xử lý {rates.processed.toLocaleString("vi-VN")})
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 Khớp {rates.matchPct}% · Review {rates.reviewPct}% · Loại{" "}
                 {rates.rejectPct}%
                 {rates.estPrecision > 0 ? (
                   <>
                     {" "}
-                    · Precision auto (khớp / khớp+review):{" "}
-                    <span className="font-bold text-cyan-700">
+                    · Precision auto:{" "}
+                    <span className="font-bold text-cyan-600 dark:text-cyan-400">
                       {rates.estPrecision}%
                     </span>
                   </>
                 ) : null}
-                .
               </p>
             </div>
             <Link
               href="/photographer/analytics"
-              className="inline-flex items-center gap-1 text-xs font-bold text-cyan-700 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-bold text-cyan-600 hover:underline dark:text-cyan-400"
             >
-              Xem thống kê chi tiết <ArrowRight className="h-3.5 w-3.5" />
+              Xem thống kê &amp; biểu đồ hiệu năng
+              <ArrowRight className="size-3.5" />
             </Link>
           </div>
         ) : null}
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex flex-wrap gap-2 border-b border-slate-100 pb-3">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setListTab(t.id)}
-                className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  listTab === t.id
-                    ? "bg-cyan-600 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {t.label} <span className="opacity-80">({t.count})</span>
-              </button>
-            ))}
+        <section
+          aria-label="Danh sách ảnh theo trạng thái OCR"
+          className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Lọc trạng thái ảnh OCR"
+              className="inline-flex flex-wrap gap-1 rounded-xl bg-muted p-1"
+            >
+              {tabs.map((t) => {
+                const active = listTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setListTab(t.id)}
+                    className={cn(
+                      "min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+                      active
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {t.label}{" "}
+                    <span className="tabular-nums opacity-75">({t.count})</span>
+                  </button>
+                );
+              })}
+            </div>
+            {loadingLists ? (
+              <Loader2 className="size-4 animate-spin text-cyan-600 dark:text-cyan-400" />
+            ) : null}
           </div>
 
           <PhotoTable
-            title=""
             items={activeSlice.items}
             empty={
               listTab === "matched"
@@ -493,6 +588,8 @@ function PhotographerOcrInner() {
               listTab === "failed" ||
               (listTab === "pending" && failed.total > 0)
             }
+            onRestore={listTab === "discarded" ? (id) => void onRestore(id) : undefined}
+            restoringId={restoringId}
             onPage={(p) => {
               if (listTab === "matched")
                 setMatched((m) => ({ ...m, page: p }));
@@ -503,7 +600,7 @@ function PhotographerOcrInner() {
               else setDiscarded((x) => ({ ...x, page: p }));
             }}
           />
-        </div>
+        </section>
       </div>
     </RouteTab>
   );
@@ -514,7 +611,7 @@ export default function PhotographerOcrPage() {
     <Suspense
       fallback={
         <RouteTab tab="ocr">
-          <div className="flex min-h-[40vh] items-center justify-center text-sm text-slate-500">
+          <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground">
             Đang tải hàng đợi OCR…
           </div>
         </RouteTab>
@@ -526,7 +623,6 @@ export default function PhotographerOcrPage() {
 }
 
 function PhotoTable({
-  title,
   items,
   empty,
   page,
@@ -534,8 +630,9 @@ function PhotoTable({
   loading,
   onPage,
   showReason,
+  onRestore,
+  restoringId,
 }: {
-  title: string;
   items: PhotoListItemDto[];
   empty: string;
   page: number;
@@ -543,84 +640,104 @@ function PhotoTable({
   loading?: boolean;
   onPage: (page: number) => void;
   showReason?: boolean;
+  onRestore?: (photoId: string) => void;
+  restoringId?: string | null;
 }) {
+  if (!items.length) {
+    return (
+      <p className="rounded-xl border border-dashed border-border bg-muted/30 py-8 text-center text-sm text-muted-foreground">
+        {empty}
+      </p>
+    );
+  }
+
   return (
     <div>
-      {title ? (
-        <h2 className="mb-3 text-sm font-extrabold text-slate-900">
-          {title}
-          <span className="ml-2 font-semibold text-slate-400">{total}</span>
-        </h2>
-      ) : null}
-      {!items.length ? (
-        <p className="py-6 text-center text-sm text-slate-500">{empty}</p>
-      ) : (
-        <>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-400">
-                  <th className="px-2 py-2 font-semibold">Ảnh</th>
-                  <th className="px-2 py-2 font-semibold">BIB</th>
-                  <th className="px-2 py-2 font-semibold">Conf</th>
-                  <th className="px-2 py-2 font-semibold">Trạng thái</th>
-                  {showReason ? (
-                    <th className="px-2 py-2 font-semibold">Lý do / Lỗi</th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((p) => {
-                  const tag = [...(p.tags || [])].sort(
-                    (a, b) => b.confidence - a.confidence
-                  )[0];
-                  return (
-                    <tr key={p.id} className="border-b border-slate-50">
-                      <td className="px-2 py-2">
-                        <a
-                          href={mediaOpenUrl(p.url)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-block h-11 w-11 overflow-hidden rounded-lg border border-slate-200"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={mediaOpenUrl(p.url)}
-                            alt=""
-                            className="h-full w-full object-cover"
-                          />
-                        </a>
-                      </td>
-                      <td className="px-2 py-2 font-mono font-bold text-cyan-700">
-                        {primaryBib(p)}
-                      </td>
-                      <td className="px-2 py-2 text-slate-600">
-                        {tag ? formatConfidence(tag.confidence) : "—"}
-                      </td>
-                      <td className="px-2 py-2 text-xs font-semibold text-slate-600">
-                        {statusLabel(p.status)}
-                      </td>
-                      {showReason ? (
-                        <td className="px-2 py-2 text-xs text-rose-600">
-                          {p.discardReason
-                            ? discardReasonLabel(p.discardReason)
-                            : "—"}
-                        </td>
-                      ) : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <PhotoPager
-            page={page}
-            total={total}
-            disabled={loading}
-            onChange={onPage}
-          />
-        </>
-      )}
+      <Table className="min-w-[540px]">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead>Ảnh</TableHead>
+            <TableHead>BIB</TableHead>
+            <TableHead>Conf</TableHead>
+            <TableHead>Trạng thái</TableHead>
+            {showReason ? <TableHead>Lý do / Lỗi</TableHead> : null}
+            {onRestore ? <TableHead className="text-right">Thao tác</TableHead> : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((p) => {
+            const tag = [...(p.tags || [])].sort(
+              (a, b) => b.confidence - a.confidence
+            )[0];
+            const canRestore =
+              !!onRestore &&
+              p.status === "discarded" &&
+              p.discardReason !== "runner_removal_request";
+            return (
+              <TableRow key={p.id}>
+                <TableCell>
+                  <a
+                    href={mediaOpenUrl(p.url)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block size-11 overflow-hidden rounded-lg border border-border bg-muted"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={mediaOpenUrl(p.url)}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  </a>
+                </TableCell>
+                <TableCell className="font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                  {allBibs(p)}
+                </TableCell>
+                <TableCell className="tabular-nums text-muted-foreground">
+                  {tag ? formatConfidence(tag.confidence) : "—"}
+                </TableCell>
+                <TableCell>
+                  <PhotoStatusBadge status={p.status} />
+                </TableCell>
+                {showReason ? (
+                  <TableCell className="text-xs text-rose-600 dark:text-rose-400">
+                    {p.discardReason ? discardReasonLabel(p.discardReason) : "—"}
+                  </TableCell>
+                ) : null}
+                {onRestore ? (
+                  <TableCell className="text-right">
+                    {canRestore ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={restoringId === p.id}
+                        onClick={() => onRestore(p.id)}
+                        className="min-h-8"
+                      >
+                        {restoringId === p.id ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="size-3.5" />
+                        )}
+                        Khôi phục
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                ) : null}
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      <PhotoPager
+        page={page}
+        total={total}
+        disabled={loading}
+        onChange={onPage}
+      />
     </div>
   );
 }

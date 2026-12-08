@@ -89,12 +89,6 @@ export const MANAGER_NAV: OpsRoleNav = {
           href: "/refund-claims",
           icon: AlertTriangle,
         },
-        {
-          id: "payment-reconciliation",
-          label: "Đối soát thanh toán",
-          href: "/payment-reconciliation",
-          icon: Scale,
-        },
       ],
     },
     {
@@ -149,6 +143,12 @@ export const PHOTOGRAPHER_NAV: OpsRoleNav = {
     {
       heading: "Công việc",
       items: [
+        {
+          id: "assignments",
+          label: "Phân công & Bản đồ",
+          href: "/assignments",
+          icon: MapPin,
+        },
         {
           id: "upload",
           label: "Tải ảnh lên",
