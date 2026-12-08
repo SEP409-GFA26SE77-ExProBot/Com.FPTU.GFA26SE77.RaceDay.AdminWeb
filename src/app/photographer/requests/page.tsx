@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Check,
-  Eye,
-  Inbox,
-  Loader2,
-  Pencil,
-  X,
-} from "lucide-react";
+import { Check, Eye, Inbox, Loader2, Pencil } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
+import { PhotographerPageHeader } from "@/components/photographer/PhotographerChrome";
 import { ZoomablePhoto } from "@/components/photographer/ZoomablePhoto";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import {
   approveDispute,
@@ -41,55 +45,102 @@ export default function PhotographerRequestsPage() {
   const [rejectDraft, setRejectDraft] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<DisputeRow | null>(null);
 
-  const refresh = useCallback(async (eid: string) => {
-    if (!eid) {
-      setItems([]);
-      return;
-    }
-    setLoadingList(true);
-    try {
-      const disputes = await listOpenEventDisputes(eid);
-      const rows: DisputeRow[] = disputes.map((d) => ({
-        ...d,
-        photo: null,
-        photoLoading: true,
-      }));
-      setItems(rows);
+  const loadDisputesWithThumbs = useCallback(async (eid: string) => {
+    const disputes = await listOpenEventDisputes(eid);
+    const rows: DisputeRow[] = disputes.map((d) => ({
+      ...d,
+      photo: null,
+      photoLoading: true,
+    }));
+    setItems(rows);
 
-      // Load thumbnails in parallel (best-effort)
-      void Promise.all(
-        disputes.map(async (d) => {
-          try {
-            const photo = await getPhotographerPhotoDetail(eid, d.photoId);
-            setItems((prev) =>
-              prev.map((row) =>
-                row.id === d.id
-                  ? { ...row, photo, photoLoading: false }
-                  : row
-              )
-            );
-          } catch {
-            setItems((prev) =>
-              prev.map((row) =>
-                row.id === d.id
-                  ? { ...row, photo: null, photoLoading: false }
-                  : row
-              )
-            );
-          }
-        })
-      );
-    } catch (e) {
-      toastError(e, "Không tải khiếu nại.");
-      setItems([]);
-    } finally {
-      setLoadingList(false);
-    }
+    void Promise.all(
+      disputes.map(async (d) => {
+        try {
+          const photo = await getPhotographerPhotoDetail(eid, d.photoId);
+          setItems((prev) =>
+            prev.map((row) =>
+              row.id === d.id ? { ...row, photo, photoLoading: false } : row
+            )
+          );
+        } catch {
+          setItems((prev) =>
+            prev.map((row) =>
+              row.id === d.id
+                ? { ...row, photo: null, photoLoading: false }
+                : row
+            )
+          );
+        }
+      })
+    );
   }, []);
 
+  const refresh = useCallback(
+    async (eid: string) => {
+      if (!eid) {
+        setItems([]);
+        return;
+      }
+      setLoadingList(true);
+      try {
+        await loadDisputesWithThumbs(eid);
+      } catch (e) {
+        toastError(e, "Không tải khiếu nại.");
+        setItems([]);
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    [loadDisputesWithThumbs]
+  );
+
   useEffect(() => {
-    if (eventId) void refresh(eventId);
-  }, [eventId, refresh]);
+    if (!eventId) return;
+    let cancelled = false;
+    listOpenEventDisputes(eventId)
+      .then((disputes) => {
+        if (cancelled) return;
+        const rows: DisputeRow[] = disputes.map((d) => ({
+          ...d,
+          photo: null,
+          photoLoading: true,
+        }));
+        setItems(rows);
+
+        void Promise.all(
+          disputes.map(async (d) => {
+            try {
+              const photo = await getPhotographerPhotoDetail(eventId, d.photoId);
+              if (cancelled) return;
+              setItems((prev) =>
+                prev.map((row) =>
+                  row.id === d.id ? { ...row, photo, photoLoading: false } : row
+                )
+              );
+            } catch {
+              if (cancelled) return;
+              setItems((prev) =>
+                prev.map((row) =>
+                  row.id === d.id
+                    ? { ...row, photo: null, photoLoading: false }
+                    : row
+                )
+              );
+            }
+          })
+        );
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          toastError(e, "Không tải khiếu nại.");
+          setItems([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId]);
 
   const onApprove = async (id: string) => {
     if (!eventId) return;
@@ -97,7 +148,11 @@ export default function PhotographerRequestsPage() {
     setActingId(id);
     try {
       await approveDispute(eventId, id);
-      toastSuccess(removal ? "Đã gỡ ảnh khỏi thư viện công khai." : "Đã duyệt — ảnh vào hàng Sửa BIB.");
+      toastSuccess(
+        removal
+          ? "Đã gỡ ảnh khỏi thư viện công khai."
+          : "Đã duyệt — ảnh vào hàng Sửa BIB."
+      );
       setPreview((cur) => (cur?.id === id ? null : cur));
       await refresh(eventId);
     } catch (e) {
@@ -127,28 +182,27 @@ export default function PhotographerRequestsPage() {
     }
   };
 
+  const previewPhoto = preview?.photo;
+  const previewThumb = previewPhoto?.url ? mediaOpenUrl(previewPhoto.url) : "";
+  const previewBib = previewPhoto ? primaryBib(previewPhoto) : "—";
+  const previewBusy = preview ? actingId === preview.id : false;
+
   return (
     <RouteTab tab="requests">
-      <div className="mx-auto max-w-5xl space-y-5 px-1 py-2 animate-slide-up">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">
-              <Inbox className="h-7 w-7 text-cyan-500" />
-              Khiếu nại ảnh
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Runner báo sai BIB / ảnh — xem ảnh, duyệt để đưa vào hàng sửa, hoặc
-              từ chối kèm lý do.
-            </p>
-          </div>
-          <Link
-            href="/photographer/corrections"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-cyan-300 hover:text-cyan-700"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Hàng sửa BIB
-          </Link>
-        </div>
+      <div className="mx-auto max-w-6xl space-y-5 px-1 py-2 animate-slide-up">
+        <PhotographerPageHeader
+          icon={Inbox}
+          title="Khiếu nại ảnh"
+          description="Runner báo sai BIB hoặc yêu cầu gỡ ảnh — phóng to kiểm tra, duyệt để đưa vào hàng sửa / gỡ ảnh, hoặc từ chối kèm lý do."
+          actions={
+            <Button asChild variant="outline" className="min-h-10">
+              <Link href="/photographer/corrections">
+                <Pencil className="size-4 text-cyan-600 dark:text-cyan-400" />
+                Hàng sửa BIB
+              </Link>
+            </Button>
+          }
+        />
 
         <AssignmentBanner
           assignment={assignment}
@@ -160,19 +214,25 @@ export default function PhotographerRequestsPage() {
           }}
         />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-extrabold text-slate-900">
-              Đang mở ({items.length})
+        <section
+          aria-label="Danh sách khiếu nại ảnh đang mở"
+          className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+        >
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-sm font-extrabold text-foreground">
+              Đang mở{" "}
+              <span className="ml-1 font-semibold tabular-nums text-muted-foreground">
+                ({items.length})
+              </span>
             </h2>
             {loadingList ? (
-              <Loader2 className="h-4 w-4 animate-spin text-cyan-500" />
+              <Loader2 className="size-4 animate-spin text-cyan-600 dark:text-cyan-400" />
             ) : null}
           </div>
 
           {!items.length && !loadingList ? (
-            <p className="py-8 text-center text-sm text-slate-500">
-              Không có khiếu nại mở.
+            <p className="rounded-xl border border-dashed border-border bg-muted/30 py-10 text-center text-sm text-muted-foreground">
+              Không có khiếu nại nào đang mở.
             </p>
           ) : (
             <ul className="space-y-3">
@@ -182,18 +242,18 @@ export default function PhotographerRequestsPage() {
                 return (
                   <li
                     key={d.id}
-                    className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 sm:p-4"
+                    className="rounded-xl border border-border bg-muted/25 p-3 sm:p-4"
                   >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                       <button
                         type="button"
                         onClick={() => setPreview(d)}
-                        className="relative h-28 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-24 sm:w-32"
-                        title="Xem ảnh"
+                        className="relative h-28 w-full shrink-0 overflow-hidden rounded-xl border border-border bg-muted sm:h-24 sm:w-32"
+                        title="Xem ảnh chi tiết"
                       >
                         {d.photoLoading ? (
                           <span className="flex h-full items-center justify-center">
-                            <Loader2 className="h-5 w-5 animate-spin text-cyan-500" />
+                            <Loader2 className="size-5 animate-spin text-cyan-600 dark:text-cyan-400" />
                           </span>
                         ) : thumb ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -203,7 +263,7 @@ export default function PhotographerRequestsPage() {
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <span className="flex h-full items-center justify-center text-xs text-slate-400">
+                          <span className="flex h-full items-center justify-center text-xs text-muted-foreground">
                             Không tải được ảnh
                           </span>
                         )}
@@ -212,60 +272,67 @@ export default function PhotographerRequestsPage() {
                       <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            {isRemovalRequest(d) ? (
-                              <span className="mb-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                                Yêu cầu gỡ ảnh
+                            <div className="mb-1 flex flex-wrap items-center gap-2">
+                              <Badge
+                                variant={
+                                  isRemovalRequest(d) ? "pending" : "cyan"
+                                }
+                              >
+                                {isRemovalRequest(d)
+                                  ? "Yêu cầu gỡ ảnh"
+                                  : "Báo sai BIB"}
+                              </Badge>
+                              <span className="text-xs font-semibold text-muted-foreground">
+                                BIB gắn:{" "}
+                                <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                                  {bib}
+                                </span>
+                                {d.photo?.status
+                                  ? ` · ${statusLabel(d.photo.status)}`
+                                  : ""}
+                                {d.photo?.zone ? ` · ${d.photo.zone}` : ""}
                               </span>
-                            ) : null}
-                            <p className="text-xs font-semibold text-slate-500">
-                              BIB gắn:{" "}
-                              <span className="font-mono font-bold text-rose-600">
-                                {bib}
-                              </span>
-                              {d.photo?.status
-                                ? ` · ${statusLabel(d.photo.status)}`
-                                : ""}
-                              {d.photo?.zone ? ` · ${d.photo.zone}` : ""}
-                            </p>
-                            <p className="mt-1 text-sm font-medium text-slate-800">
+                            </div>
+                            <p className="text-sm font-medium text-foreground">
                               {d.reason || "—"}
                             </p>
-                            <p className="mt-1 font-mono text-[10px] text-slate-400">
+                            <p className="mt-1 font-mono text-[11px] text-muted-foreground">
                               #{d.id.slice(0, 8)} ·{" "}
                               {d.createdAtUtc
-                                ? new Date(d.createdAtUtc).toLocaleString(
-                                    "vi-VN"
-                                  )
+                                ? new Date(d.createdAtUtc).toLocaleString("vi-VN")
                                 : "—"}
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
-                            <button
+                            <Button
                               type="button"
+                              size="sm"
+                              variant="outline"
                               onClick={() => setPreview(d)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                              className="min-h-9"
                             >
-                              <Eye className="h-3.5 w-3.5" />
+                              <Eye className="size-3.5" />
                               Xem
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
+                              size="sm"
                               disabled={actingId === d.id}
                               onClick={() => void onApprove(d.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                              className="min-h-9 bg-emerald-600 text-white hover:bg-emerald-500"
                             >
                               {actingId === d.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                <Loader2 className="size-3.5 animate-spin" />
                               ) : (
-                                <Check className="h-3.5 w-3.5" />
+                                <Check className="size-3.5" />
                               )}
                               {isRemovalRequest(d) ? "Duyệt gỡ ảnh" : "Duyệt"}
-                            </button>
+                            </Button>
                           </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          <input
+                          <Input
                             value={rejectDraft[d.id] || ""}
                             onChange={(e) =>
                               setRejectDraft((prev) => ({
@@ -273,17 +340,20 @@ export default function PhotographerRequestsPage() {
                                 [d.id]: e.target.value,
                               }))
                             }
-                            placeholder="Lý do từ chối (bắt buộc)…"
-                            className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-cyan-400"
+                            placeholder="Lý do từ chối (bắt buộc tối thiểu 4 ký tự)…"
+                            aria-label={`Lý do từ chối khiếu nại ${d.id.slice(0, 8)}`}
+                            className="h-9 min-w-[200px] flex-1"
                           />
-                          <button
+                          <Button
                             type="button"
+                            size="sm"
+                            variant="outline"
                             disabled={actingId === d.id}
                             onClick={() => void onReject(d.id)}
-                            className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            className="min-h-9 border-destructive/40 text-destructive hover:bg-destructive/10"
                           >
                             Từ chối
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     </div>
@@ -292,165 +362,125 @@ export default function PhotographerRequestsPage() {
               })}
             </ul>
           )}
-        </div>
+        </section>
       </div>
 
-      {preview ? (
-        <DisputePreviewPanel
-          row={preview}
-          rejectReason={rejectDraft[preview.id] || ""}
-          onRejectReason={(v) =>
-            setRejectDraft((prev) => ({ ...prev, [preview.id]: v }))
-          }
-          busy={actingId === preview.id}
-          onClose={() => setPreview(null)}
-          onApprove={() => void onApprove(preview.id)}
-          onReject={() => void onReject(preview.id)}
-        />
-      ) : null}
-    </RouteTab>
-  );
-}
-
-function DisputePreviewPanel({
-  row,
-  rejectReason,
-  onRejectReason,
-  busy,
-  onClose,
-  onApprove,
-  onReject,
-}: {
-  row: DisputeRow;
-  rejectReason: string;
-  onRejectReason: (v: string) => void;
-  busy: boolean;
-  onClose: () => void;
-  onApprove: () => void;
-  onReject: () => void;
-}) {
-  const photo = row.photo;
-  const thumb = photo?.url ? mediaOpenUrl(photo.url) : "";
-  const bib = photo ? primaryBib(photo) : "—";
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-stretch justify-end bg-slate-900/55 p-0 sm:items-center sm:justify-center sm:p-4"
-      onClick={() => !busy && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal
-        aria-labelledby="dispute-preview-title"
-        className="flex h-full w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-[min(90vh,820px)] sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
+      <Dialog
+        open={Boolean(preview)}
+        onOpenChange={(open) => {
+          if (!open && !previewBusy) setPreview(null);
+        }}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-cyan-600">
-              {isRemovalRequest(row) ? "Yêu cầu gỡ ảnh" : "Khiếu nại ảnh"}
-            </p>
-            <h2
-              id="dispute-preview-title"
-              className="text-base font-extrabold text-slate-900"
-            >
-              BIB {bib}
-              {photo?.status ? ` · ${statusLabel(photo.status)}` : ""}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {isRemovalRequest(row)
-                ? "Duyệt → ảnh bị ẩn hoàn toàn khỏi tìm kiếm công khai. Từ chối → ảnh hiển thị lại, runner nhận lý do."
-                : "Duyệt → ảnh vào hàng Sửa BIB. Từ chối → runner nhận lý do. Zoom ảnh để kiểm tra trước khi quyết."}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-            aria-label="Đóng"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+        <DialogContent className="flex max-h-[92vh] w-[calc(100%-1.5rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+          {preview ? (
+            <>
+              <DialogHeader className="border-b border-border px-5 py-3.5 text-left">
+                <p className="text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
+                  {isRemovalRequest(preview) ? "Yêu cầu gỡ ảnh" : "Khiếu nại ảnh"}
+                </p>
+                <DialogTitle className="text-base font-extrabold">
+                  BIB {previewBib}
+                  {previewPhoto?.status
+                    ? ` · ${statusLabel(previewPhoto.status)}`
+                    : ""}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {isRemovalRequest(preview)
+                    ? "Duyệt → ảnh bị ẩn hoàn toàn khỏi tìm kiếm công khai. Từ chối → ảnh hiển thị lại, runner nhận lý do."
+                    : "Duyệt → ảnh vào hàng Sửa BIB. Từ chối → runner nhận lý do. Zoom ảnh để kiểm tra trước khi quyết."}
+                </DialogDescription>
+              </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
-          <div className="min-h-[240px] bg-slate-950 p-2 lg:min-h-0">
-            {thumb ? (
-              <ZoomablePhoto url={photo!.url} alt="Ảnh khiếu nại" />
-            ) : (
-              <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-slate-400">
-                {row.photoLoading ? (
-                  <Loader2 className="h-6 w-6 animate-spin text-cyan-500" />
-                ) : (
-                  "Không tải được ảnh"
-                )}
+              <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.45fr_1fr]">
+                <div className="min-h-[260px] bg-zinc-950 p-2 lg:min-h-[460px]">
+                  {previewThumb ? (
+                    <ZoomablePhoto url={previewPhoto!.url} alt="Ảnh khiếu nại" />
+                  ) : (
+                    <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-muted-foreground">
+                      {preview.photoLoading ? (
+                        <Loader2 className="size-6 animate-spin text-cyan-500" />
+                      ) : (
+                        "Không tải được ảnh"
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex min-h-0 flex-col overflow-y-auto border-t border-border p-4 lg:border-l lg:border-t-0">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                      Lý do runner
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-foreground">
+                      {preview.reason || "—"}
+                    </p>
+                  </div>
+
+                  {previewPhoto?.zone ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Zone: {previewPhoto.zone}
+                    </p>
+                  ) : null}
+
+                  <label className="mt-5 block space-y-1.5 text-sm">
+                    <span className="font-bold text-foreground">
+                      Lý do từ chối (nếu từ chối)
+                    </span>
+                    <textarea
+                      value={rejectDraft[preview.id] || ""}
+                      onChange={(e) =>
+                        setRejectDraft((prev) => ({
+                          ...prev,
+                          [preview.id]: e.target.value,
+                        }))
+                      }
+                      disabled={previewBusy}
+                      rows={3}
+                      placeholder="vd. Đúng người / đúng BIB trên ảnh…"
+                      className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                  </label>
+
+                  <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                    <Button
+                      type="button"
+                      disabled={previewBusy}
+                      onClick={() => void onApprove(preview.id)}
+                      className="min-h-11 flex-1 bg-emerald-600 text-white hover:bg-emerald-500"
+                    >
+                      {previewBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Check className="size-4" />
+                      )}
+                      {isRemovalRequest(preview)
+                        ? "Duyệt → gỡ ảnh"
+                        : "Duyệt → sửa BIB"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={previewBusy}
+                      onClick={() => void onReject(preview.id)}
+                      className="min-h-11 flex-1 border-destructive/40 text-destructive hover:bg-destructive/10"
+                    >
+                      Từ chối
+                    </Button>
+                  </div>
+
+                  <Link
+                    href="/photographer/corrections"
+                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-600 hover:underline dark:text-cyan-400"
+                  >
+                    <Pencil className="size-3.5" />
+                    Mở hàng sửa BIB
+                  </Link>
+                </div>
               </div>
-            )}
-          </div>
-
-          <div className="flex min-h-0 flex-col overflow-y-auto border-t border-slate-100 p-4 lg:border-l lg:border-t-0">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                Lý do runner
-              </p>
-              <p className="mt-1 text-sm font-medium text-slate-800">
-                {row.reason || "—"}
-              </p>
-            </div>
-
-            {photo?.zone ? (
-              <p className="mt-3 text-xs text-slate-500">Zone: {photo.zone}</p>
-            ) : null}
-
-            <label className="mt-5 block space-y-1.5 text-sm">
-              <span className="font-bold text-slate-800">
-                Lý do từ chối (nếu từ chối)
-              </span>
-              <textarea
-                value={rejectReason}
-                onChange={(e) => onRejectReason(e.target.value)}
-                disabled={busy}
-                rows={3}
-                placeholder="vd. Đúng người / đúng BIB trên ảnh…"
-                className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-cyan-400"
-              />
-            </label>
-
-            <div className="mt-auto flex flex-wrap gap-2 pt-5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onApprove}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" />
-                )}
-                {isRemovalRequest(row) ? "Duyệt → gỡ ảnh" : "Duyệt → sửa BIB"}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onReject}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-              >
-                Từ chối
-              </button>
-            </div>
-
-            <Link
-              href="/photographer/corrections"
-              className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-700 hover:underline"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Mở hàng sửa BIB
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </RouteTab>
   );
 }

@@ -1,27 +1,61 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckSquare, Eye, Loader2, Pencil, Square, X, Ban } from "lucide-react";
+import {
+  Ban,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Loader2,
+  Pencil,
+  Plus,
+  Square,
+} from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
-import { ZoomablePhoto } from "@/components/photographer/ZoomablePhoto";
 import {
-  PhotoPager,
-  PAGE_SIZE,
-} from "@/components/photographer/PhotoPager";
+  PhotographerPageHeader,
+  PhotoStatusBadge,
+} from "@/components/photographer/PhotographerChrome";
+import { ZoomablePhoto } from "@/components/photographer/ZoomablePhoto";
+import { PhotoPager, PAGE_SIZE } from "@/components/photographer/PhotoPager";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import {
+  allBibs,
   correctPhotoBib,
   discardPhoto,
   formatConfidence,
   listPhotographerPhotos,
-  primaryBib,
   statusLabel,
   type PhotoListItemDto,
   type PhotoTagDto,
 } from "@/api/photo";
 import { mediaOpenUrl } from "@/lib/media-url";
 import { toastError, toastSuccess, toastWarn } from "@/lib/toast";
+import { cn } from "@/lib/utils";
+
+function parseBibDraft(raw: string): string[] {
+  return [
+    ...new Set(
+      raw
+        .split(/[,;]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+    ),
+  ];
+}
 
 export default function PhotographerCorrectionsPage() {
   const { assignment, eventId, loading, error, reload } = usePhotographerEvent();
@@ -34,6 +68,35 @@ export default function PhotographerCorrectionsPage() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [detail, setDetail] = useState<PhotoListItemDto | null>(null);
+  const [confirmDiscardIds, setConfirmDiscardIds] = useState<string[] | null>(
+    null
+  );
+
+  const applyResponse = useCallback(
+    (res: { items: PhotoListItemDto[]; total: number; page: number }) => {
+      setItems(res.items);
+      setTotal(res.total);
+      setPage(res.page);
+      const next: Record<string, string> = {};
+      for (const photo of res.items) {
+        const joined = allBibs(photo);
+        next[photo.id] = joined === "—" ? "" : joined;
+      }
+      setDrafts((prev) => ({ ...prev, ...next }));
+      setSelected((prev) => {
+        const keep: Record<string, boolean> = {};
+        for (const photo of res.items) {
+          if (prev[photo.id]) keep[photo.id] = true;
+        }
+        return keep;
+      });
+      setDetail((cur) => {
+        if (!cur) return null;
+        return res.items.find((x) => x.id === cur.id) ?? null;
+      });
+    },
+    []
+  );
 
   const refresh = useCallback(
     async (eid: string, p = page) => {
@@ -46,39 +109,30 @@ export default function PhotographerCorrectionsPage() {
       setLoadingList(true);
       try {
         const res = await listPhotographerPhotos(eid, "review", p, PAGE_SIZE);
-        setItems(res.items);
-        setTotal(res.total);
-        setPage(res.page);
-        const next: Record<string, string> = {};
-        for (const photo of res.items) {
-          next[photo.id] = primaryBib(photo) === "—" ? "" : primaryBib(photo);
-        }
-        setDrafts((prev) => ({ ...prev, ...next }));
-        setSelected((prev) => {
-          const keep: Record<string, boolean> = {};
-          for (const photo of res.items) {
-            if (prev[photo.id]) keep[photo.id] = true;
-          }
-          return keep;
-        });
-        setDetail((cur) => {
-          if (!cur) return null;
-          const still = res.items.find((x) => x.id === cur.id);
-          return still ?? null;
-        });
+        applyResponse(res);
       } catch (e) {
         toastError(e, "Không tải hàng review.");
       } finally {
         setLoadingList(false);
       }
     },
-    [page]
+    [page, applyResponse]
   );
 
   useEffect(() => {
-    if (eventId) void refresh(eventId, page);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when event/page changes
-  }, [eventId, page]);
+    if (!eventId) return;
+    let cancelled = false;
+    listPhotographerPhotos(eventId, "review", page, PAGE_SIZE)
+      .then((res) => {
+        if (!cancelled) applyResponse(res);
+      })
+      .catch((e) => {
+        if (!cancelled) toastError(e, "Không tải hàng review.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId, page, applyResponse]);
 
   const selectedIds = useMemo(
     () => items.filter((p) => selected[p.id]).map((p) => p.id),
@@ -107,19 +161,64 @@ export default function PhotographerCorrectionsPage() {
     });
   };
 
-  const onSave = async (photoId: string) => {
+  const detailIdx = useMemo(
+    () => (detail ? items.findIndex((x) => x.id === detail.id) : -1),
+    [detail, items]
+  );
+
+  const stepDetail = useCallback(
+    (delta: -1 | 1) => {
+      if (detailIdx < 0) return;
+      const target = items[detailIdx + delta];
+      if (target) setDetail(target);
+    },
+    [detailIdx, items]
+  );
+
+  useEffect(() => {
+    if (!detail || confirmDiscardIds) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inInput = tag === "INPUT" || tag === "TEXTAREA";
+      if ((e.key === "ArrowLeft" && (!inInput || e.altKey))) {
+        e.preventDefault();
+        stepDetail(-1);
+      } else if ((e.key === "ArrowRight" && (!inInput || e.altKey))) {
+        e.preventDefault();
+        stepDetail(1);
+      } else if (e.key === "Delete" && e.shiftKey) {
+        e.preventDefault();
+        setConfirmDiscardIds([detail.id]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detail, confirmDiscardIds, stepDetail]);
+
+  const onSave = async (photoId: string, advanceNext = false) => {
     if (!eventId) return;
-    const bib = (drafts[photoId] || "").trim();
-    if (!bib) {
-      toastError("Nhập BIB hợp lệ (vd A0020).");
+    const bibs = parseBibDraft(drafts[photoId] || "");
+    if (!bibs.length) {
+      toastError("Nhập ít nhất 1 BIB hợp lệ (vd A0020 hoặc A0020, A0025).");
       return;
     }
+    const nextCandidate =
+      advanceNext && detailIdx >= 0
+        ? items[detailIdx + 1] ?? items[detailIdx - 1] ?? null
+        : null;
     setSavingId(photoId);
     try {
-      await correctPhotoBib(eventId, photoId, bib);
-      toastSuccess(`Đã sửa BIB → ${bib.toUpperCase()}`);
-      setDetail(null);
-      await refresh(eventId, page);
+      await correctPhotoBib(eventId, photoId, bibs);
+      toastSuccess(`Đã sửa BIB → ${bibs.join(", ")}`);
+      const res = await listPhotographerPhotos(eventId, "review", page, PAGE_SIZE);
+      applyResponse(res);
+      if (nextCandidate) {
+        const refreshedTarget =
+          res.items.find((x) => x.id === nextCandidate.id) ?? res.items[0] ?? null;
+        setDetail(refreshedTarget);
+      } else {
+        setDetail(null);
+      }
     } catch (e) {
       toastError(e, "Sửa BIB thất bại.");
     } finally {
@@ -127,29 +226,32 @@ export default function PhotographerCorrectionsPage() {
     }
   };
 
-  const onReject = async (photoId: string) => {
-    if (!eventId) return;
-    if (
-      !window.confirm(
-        "Reject ảnh này? Ảnh sẽ bị loại (discarded), không search được."
-      )
-    ) {
-      return;
-    }
-    setSavingId(photoId);
+  const executeDiscard = async (ids: string[]) => {
+    if (!eventId || !ids.length) return;
+    if (ids.length === 1) setSavingId(ids[0]);
+    else setBatchBusy(true);
+    let ok = 0;
+    let fail = 0;
     try {
-      await discardPhoto(eventId, photoId, "photographer_reject");
-      toastSuccess("Đã reject ảnh.");
+      for (const id of ids) {
+        try {
+          await discardPhoto(eventId, id, "photographer_reject");
+          ok += 1;
+        } catch {
+          fail += 1;
+        }
+      }
+      if (ok) toastSuccess(`Đã loại ${ok} ảnh.`);
+      if (fail) toastWarn(`${fail} ảnh loại thất bại.`);
+      setConfirmDiscardIds(null);
       setDetail(null);
       await refresh(eventId, page);
-    } catch (e) {
-      toastError(e, "Reject thất bại.");
     } finally {
       setSavingId(null);
+      setBatchBusy(false);
     }
   };
 
-  /** Batch dùng cùng API từng ảnh — không đổi BE / publish / dispute. */
   const onBatchSave = async () => {
     if (!eventId || !selectedIds.length) return;
     const missing = selectedIds.filter((id) => !(drafts[id] || "").trim());
@@ -181,51 +283,16 @@ export default function PhotographerCorrectionsPage() {
     }
   };
 
-  const onBatchReject = async () => {
-    if (!eventId || !selectedIds.length) return;
-    if (
-      !window.confirm(
-        `Reject ${selectedIds.length} ảnh đã chọn? Ảnh sẽ discarded, không search được.`
-      )
-    ) {
-      return;
-    }
-    setBatchBusy(true);
-    let ok = 0;
-    let fail = 0;
-    try {
-      for (const id of selectedIds) {
-        try {
-          await discardPhoto(eventId, id, "photographer_reject");
-          ok += 1;
-        } catch {
-          fail += 1;
-        }
-      }
-      if (ok) toastSuccess(`Đã reject ${ok} ảnh.`);
-      if (fail) toastWarn(`${fail} ảnh reject thất bại.`);
-      setDetail(null);
-      await refresh(eventId, page);
-    } finally {
-      setBatchBusy(false);
-    }
-  };
-
   const rowBusy = !!savingId || batchBusy;
 
   return (
     <RouteTab tab="corrections">
-      <div className="mx-auto max-w-5xl space-y-5 px-1 py-2 animate-slide-up">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">
-            <Pencil className="h-7 w-7 text-cyan-500" />
-            Sửa BIB
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Ảnh needs_review / runner_reported — zoom ảnh để đọc BIB, sửa hoặc
-            reject. Có thể chọn nhiều ảnh để lưu/reject hàng loạt.
-          </p>
-        </div>
+      <div className="mx-auto max-w-6xl space-y-5 px-1 py-2 animate-slide-up">
+        <PhotographerPageHeader
+          icon={Pencil}
+          title="Sửa BIB"
+          description="Ảnh needs_review / runner_reported — phóng to để đọc BIB, sửa hàng loạt hoặc loại ảnh không đạt."
+        />
 
         <AssignmentBanner
           assignment={assignment}
@@ -237,55 +304,64 @@ export default function PhotographerCorrectionsPage() {
           }}
         />
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-extrabold text-slate-900">
-              Hàng chờ sửa ({total})
+        <section
+          aria-label="Hàng chờ sửa BIB"
+          className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-extrabold text-foreground">
+              Hàng chờ sửa{" "}
+              <span className="ml-1 font-semibold tabular-nums text-muted-foreground">
+                ({total.toLocaleString("vi-VN")})
+              </span>
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               {loadingList ? (
-                <Loader2 className="h-4 w-4 animate-spin text-cyan-500" />
+                <Loader2 className="size-4 animate-spin text-cyan-600 dark:text-cyan-400" />
               ) : null}
               {items.length > 0 ? (
                 <>
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="outline"
                     disabled={rowBusy}
                     onClick={toggleAllPage}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    className="min-h-9"
                   >
                     {allPageSelected ? (
-                      <CheckSquare className="h-3.5 w-3.5 text-cyan-600" />
+                      <CheckSquare className="size-3.5 text-cyan-600 dark:text-cyan-400" />
                     ) : (
-                      <Square className="h-3.5 w-3.5" />
+                      <Square className="size-3.5" />
                     )}
                     {allPageSelected ? "Bỏ chọn trang" : "Chọn trang này"}
-                  </button>
+                  </Button>
                   {selectedIds.length > 0 ? (
                     <>
-                      <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[11px] font-bold text-cyan-800">
-                        Đã chọn {selectedIds.length}
-                      </span>
-                      <button
+                      <Badge variant="cyan">Đã chọn {selectedIds.length}</Badge>
+                      <Button
                         type="button"
+                        size="sm"
                         disabled={rowBusy}
                         onClick={() => void onBatchSave()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 disabled:opacity-50"
+                        className="min-h-9 bg-cyan-600 text-white hover:bg-cyan-500"
                       >
                         {batchBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="size-3.5 animate-spin" />
                         ) : null}
                         Lưu BIB đã chọn
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        size="sm"
+                        variant="outline"
                         disabled={rowBusy}
-                        onClick={() => void onBatchReject()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                        onClick={() => setConfirmDiscardIds(selectedIds)}
+                        className="min-h-9 border-destructive/40 text-destructive hover:bg-destructive/10"
                       >
-                        <Ban className="h-3.5 w-3.5" />
-                        Reject đã chọn
-                      </button>
+                        <Ban className="size-3.5" />
+                        Loại đã chọn
+                      </Button>
                     </>
                   ) : null}
                 </>
@@ -294,7 +370,7 @@ export default function PhotographerCorrectionsPage() {
           </div>
 
           {!items.length ? (
-            <p className="py-8 text-center text-sm text-slate-500">
+            <p className="rounded-xl border border-dashed border-border bg-muted/30 py-10 text-center text-sm text-muted-foreground">
               Không có ảnh cần review.
             </p>
           ) : (
@@ -303,11 +379,12 @@ export default function PhotographerCorrectionsPage() {
                 {items.map((p) => (
                   <li
                     key={p.id}
-                    className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${
+                    className={cn(
+                      "flex flex-wrap items-center gap-3 rounded-xl border p-3 transition-colors",
                       selected[p.id]
-                        ? "border-cyan-200 bg-cyan-50/50"
-                        : "border-slate-100 bg-slate-50/60"
-                    }`}
+                        ? "border-cyan-500/50 bg-cyan-500/10"
+                        : "border-border bg-muted/25"
+                    )}
                   >
                     <label className="flex shrink-0 cursor-pointer items-center self-start pt-1">
                       <input
@@ -315,15 +392,15 @@ export default function PhotographerCorrectionsPage() {
                         checked={!!selected[p.id]}
                         disabled={rowBusy}
                         onChange={() => toggleOne(p.id)}
-                        className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                        className="size-4 rounded border-input accent-cyan-600"
                         aria-label={`Chọn ảnh ${p.id.slice(0, 8)}`}
                       />
                     </label>
                     <button
                       type="button"
                       onClick={() => setDetail(p)}
-                      className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white ring-offset-2 hover:ring-2 hover:ring-cyan-300"
-                      title="Xem chi tiết"
+                      className="size-16 shrink-0 overflow-hidden rounded-xl border border-border bg-muted ring-offset-background transition hover:ring-2 hover:ring-cyan-500/60"
+                      title="Xem chi tiết & zoom ảnh"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -333,23 +410,27 @@ export default function PhotographerCorrectionsPage() {
                       />
                     </button>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-slate-500">
-                        {statusLabel(p.status)}
-                        {p.zone ? ` · ${p.zone}` : ""}
-                      </p>
-                      <p className="mt-0.5 text-sm text-slate-700">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <PhotoStatusBadge status={p.status} />
+                        {p.zone ? (
+                          <span className="text-xs text-muted-foreground">
+                            {p.zone}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-sm text-foreground">
                         OCR:{" "}
-                        <span className="font-mono font-bold text-rose-600">
-                          {primaryBib(p)}
+                        <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                          {allBibs(p)}
                         </span>
                         {p.tags?.[0] ? (
-                          <span className="ml-2 text-xs text-slate-400">
+                          <span className="ml-2 text-xs tabular-nums text-muted-foreground">
                             {formatConfidence(p.tags[0].confidence)}
                           </span>
                         ) : null}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <input
+                        <Input
                           value={drafts[p.id] ?? ""}
                           onChange={(e) =>
                             setDrafts((d) => ({
@@ -357,39 +438,45 @@ export default function PhotographerCorrectionsPage() {
                               [p.id]: e.target.value,
                             }))
                           }
-                          placeholder="A0020"
+                          placeholder="A0020 hoặc A0020, A0025"
+                          aria-label={`BIB ảnh ${p.id.slice(0, 8)}`}
                           disabled={rowBusy}
-                          className="w-32 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 disabled:opacity-50"
+                          className="h-9 w-44 font-mono text-sm"
                         />
-                        <button
+                        <Button
                           type="button"
+                          size="sm"
                           disabled={rowBusy}
                           onClick={() => void onSave(p.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 disabled:opacity-50"
+                          className="min-h-9 bg-cyan-600 text-white hover:bg-cyan-500"
                         >
                           {savingId === p.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="size-3.5 animate-spin" />
                           ) : null}
                           Lưu BIB
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          size="sm"
+                          variant="outline"
                           disabled={rowBusy}
                           onClick={() => setDetail(p)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          className="min-h-9"
                         >
-                          <Eye className="h-3.5 w-3.5" />
+                          <Eye className="size-3.5" />
                           Chi tiết
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          size="sm"
+                          variant="outline"
                           disabled={rowBusy}
-                          onClick={() => void onReject(p.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                          onClick={() => setConfirmDiscardIds([p.id])}
+                          className="min-h-9 border-destructive/40 text-destructive hover:bg-destructive/10"
                         >
-                          <Ban className="h-3.5 w-3.5" />
-                          Reject
-                        </button>
+                          <Ban className="size-3.5" />
+                          Loại
+                        </Button>
                       </div>
                     </div>
                   </li>
@@ -403,161 +490,239 @@ export default function PhotographerCorrectionsPage() {
               />
             </>
           )}
-        </div>
+        </section>
       </div>
 
-      {detail && eventId ? (
-        <CorrectionDetailPanel
-          photo={detail}
-          bibDraft={drafts[detail.id] ?? ""}
-          onBibChange={(v) =>
-            setDrafts((d) => ({ ...d, [detail.id]: v }))
-          }
-          busy={savingId === detail.id || batchBusy}
-          onClose={() => setDetail(null)}
-          onSave={() => void onSave(detail.id)}
-          onReject={() => void onReject(detail.id)}
-        />
-      ) : null}
-    </RouteTab>
-  );
-}
-
-function CorrectionDetailPanel({
-  photo,
-  bibDraft,
-  onBibChange,
-  busy,
-  onClose,
-  onSave,
-  onReject,
-}: {
-  photo: PhotoListItemDto;
-  bibDraft: string;
-  onBibChange: (v: string) => void;
-  busy: boolean;
-  onClose: () => void;
-  onSave: () => void;
-  onReject: () => void;
-}) {
-  const tags = [...(photo.tags || [])].sort(
-    (a, b) => b.confidence - a.confidence
-  );
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-stretch justify-end bg-slate-900/50 p-0 sm:p-4 sm:items-center sm:justify-center">
-      <div
-        role="dialog"
-        aria-modal
-        className="flex h-full w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-[min(90vh,820px)] sm:rounded-2xl"
+      {/* Detail + Zoom Review Modal (Radix Dialog) */}
+      <Dialog
+        open={Boolean(detail)}
+        onOpenChange={(open) => {
+          if (!open && !rowBusy) setDetail(null);
+        }}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-cyan-600">
-              Chi tiết review
-            </p>
-            <p className="text-sm font-semibold text-slate-800">
-              {statusLabel(photo.status)}
-              {photo.zone ? ` · ${photo.zone}` : ""}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-            aria-label="Đóng"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
-          <div className="min-h-[240px] bg-slate-950 p-2 lg:min-h-0">
-            <ZoomablePhoto url={photo.url} />
-          </div>
-
-          <div className="flex min-h-0 flex-col overflow-y-auto border-t border-slate-100 p-4 lg:border-l lg:border-t-0">
-            <h3 className="text-sm font-extrabold text-slate-900">
-              BIB detect (OCR)
-            </h3>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              Gợi ý từ OCR — zoom ảnh bên trái để tự đọc BIB (không vẽ bbox vì
-              hay lệch). Bấm “Dùng BIB này” nếu đúng.
-            </p>
-            {!tags.length ? (
-              <p className="mt-2 text-sm text-slate-500">Không có tag OCR.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {tags.map((t: PhotoTagDto, i) => (
-                  <li
-                    key={`${t.bib}-${i}`}
-                    className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-base font-bold text-cyan-700">
-                        {t.bib}
-                      </span>
-                      <span
-                        className={`text-xs font-bold ${
-                          t.confidence >= 0.85
-                            ? "text-emerald-600"
-                            : t.confidence >= 0.5
-                              ? "text-amber-600"
-                              : "text-rose-600"
-                        }`}
-                      >
-                        {formatConfidence(t.confidence)}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      source: {t.source}
+        <DialogContent className="flex max-h-[92vh] w-[calc(100%-1.5rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+          {detail ? (
+            <>
+              <DialogHeader className="border-b border-border px-5 py-3.5 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
+                      Chi tiết review
+                      {detailIdx >= 0
+                        ? ` · Ảnh ${detailIdx + 1}/${items.length}`
+                        : ""}
                     </p>
-                    <button
+                    <DialogTitle className="flex flex-wrap items-center gap-2 text-base font-extrabold">
+                      <span>{statusLabel(detail.status)}</span>
+                      {detail.zone ? (
+                        <span className="text-sm font-normal text-muted-foreground">
+                          · {detail.zone}
+                        </span>
+                      ) : null}
+                    </DialogTitle>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
                       type="button"
-                      className="mt-1 text-xs font-semibold text-cyan-600 hover:underline"
-                      onClick={() => onBibChange(t.bib)}
+                      size="sm"
+                      variant="outline"
+                      disabled={rowBusy || detailIdx <= 0}
+                      onClick={() => stepDetail(-1)}
+                      title="Ảnh trước (← / Alt+←)"
+                      className="h-8 px-2.5"
                     >
-                      Dùng BIB này
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+                      <ChevronLeft className="size-4" />
+                      Trước
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={rowBusy || detailIdx < 0 || detailIdx >= items.length - 1}
+                      onClick={() => stepDetail(1)}
+                      title="Ảnh tiếp (→ / Alt+→)"
+                      className="h-8 px-2.5"
+                    >
+                      Tiếp
+                      <ChevronRight className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Zoom ảnh để đọc BIB · Enter lưu &amp; qua ảnh kế · Alt+←/→ chuyển ảnh · Shift+Del loại ảnh.
+                </DialogDescription>
+              </DialogHeader>
 
-            <label className="mt-5 block text-xs font-bold uppercase tracking-wide text-slate-500">
-              BIB xác nhận
-            </label>
-            <input
-              value={bibDraft}
-              onChange={(e) => onBibChange(e.target.value)}
-              placeholder="A0020 / 50001"
-              disabled={busy}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-sm outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-100 disabled:opacity-50"
-            />
+              <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.45fr_1fr]">
+                <div className="min-h-[260px] bg-zinc-950 p-2 lg:min-h-[460px]">
+                  <ZoomablePhoto url={detail.url} />
+                </div>
 
-            <div className="mt-auto flex flex-wrap gap-2 pt-5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onSave}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-cyan-500 disabled:opacity-50"
-              >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Lưu BIB
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onReject}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-              >
-                <Ban className="h-4 w-4" />
-                Reject
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+                <div className="flex min-h-0 flex-col overflow-y-auto border-t border-border p-4 lg:border-l lg:border-t-0">
+                  <h3 className="text-sm font-extrabold text-foreground">
+                    BIB detect (OCR)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Zoom ảnh bên trái để tự đọc BIB. Bấm “Dùng BIB này” nếu đúng.
+                  </p>
+                  {!(detail.tags || []).length ? (
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      Không có tag OCR.
+                    </p>
+                  ) : (
+                    <ul className="mt-3 space-y-2">
+                      {[...(detail.tags || [])]
+                        .sort((a, b) => b.confidence - a.confidence)
+                        .map((t: PhotoTagDto, i) => (
+                          <li
+                            key={`${t.bib}-${i}`}
+                            className="rounded-xl border border-border bg-muted/40 px-3 py-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-base font-bold text-cyan-600 dark:text-cyan-400">
+                                {t.bib}
+                              </span>
+                              <span
+                                className={cn(
+                                  "text-xs font-bold tabular-nums",
+                                  t.confidence >= 0.85
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : t.confidence >= 0.5
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-rose-600 dark:text-rose-400"
+                                )}
+                              >
+                                {formatConfidence(t.confidence)}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                              <span>source: {t.source}</span>
+                              <div className="flex items-center gap-2.5">
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-0.5 font-semibold text-foreground hover:text-cyan-600 dark:hover:text-cyan-400"
+                                  onClick={() =>
+                                    setDrafts((d) => {
+                                      const cur = parseBibDraft(d[detail.id] || "");
+                                      if (!cur.includes(t.bib.toUpperCase())) {
+                                        cur.push(t.bib.toUpperCase());
+                                      }
+                                      return { ...d, [detail.id]: cur.join(", ") };
+                                    })
+                                  }
+                                >
+                                  <Plus className="size-3" />
+                                  Thêm
+                                </button>
+                                <button
+                                  type="button"
+                                  className="font-semibold text-cyan-600 hover:underline dark:text-cyan-400"
+                                  onClick={() =>
+                                    setDrafts((d) => ({
+                                      ...d,
+                                      [detail.id]: t.bib,
+                                    }))
+                                  }
+                                >
+                                  Dùng BIB này
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+
+                  <label className="mt-5 block text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    BIB xác nhận (nhiều BIB cách nhau dấu phẩy)
+                  </label>
+                  <Input
+                    value={drafts[detail.id] ?? ""}
+                    onChange={(e) =>
+                      setDrafts((d) => ({ ...d, [detail.id]: e.target.value }))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void onSave(detail.id, true);
+                      }
+                    }}
+                    placeholder="A0020 hoặc A0020, A0025"
+                    disabled={rowBusy}
+                    className="mt-1.5 font-mono text-sm"
+                  />
+
+                  <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                    <Button
+                      type="button"
+                      disabled={rowBusy}
+                      onClick={() => void onSave(detail.id, detailIdx < items.length - 1)}
+                      className="min-h-11 flex-1 bg-cyan-600 text-white hover:bg-cyan-500"
+                    >
+                      {savingId === detail.id ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : null}
+                      {detailIdx >= 0 && detailIdx < items.length - 1
+                        ? "Lưu & ảnh tiếp"
+                        : "Lưu BIB"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={rowBusy}
+                      onClick={() => setConfirmDiscardIds([detail.id])}
+                      className="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10"
+                    >
+                      <Ban className="size-4" />
+                      Loại ảnh
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Discard Dialog */}
+      <Dialog
+        open={Boolean(confirmDiscardIds)}
+        onOpenChange={(open) => {
+          if (!open && !rowBusy) setConfirmDiscardIds(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Xác nhận loại ảnh</DialogTitle>
+            <DialogDescription>
+              Loại {confirmDiscardIds?.length ?? 0} ảnh đã chọn? Ảnh sẽ chuyển sang
+              trạng thái <span className="font-semibold">Loại (discarded)</span> và
+              không hiển thị khi VĐV tìm kiếm.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={rowBusy}
+              onClick={() => setConfirmDiscardIds(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={rowBusy}
+              onClick={() =>
+                confirmDiscardIds && void executeDiscard(confirmDiscardIds)
+              }
+            >
+              {rowBusy ? <Loader2 className="size-4 animate-spin" /> : null}
+              Xác nhận loại
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </RouteTab>
   );
 }
