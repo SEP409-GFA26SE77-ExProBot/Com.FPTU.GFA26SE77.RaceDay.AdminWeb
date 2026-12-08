@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_STORAGE_PUBLIC_BASE_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY . .
