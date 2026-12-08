@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ImagePlus, Loader2, MapPin, Upload } from "lucide-react";
+import { ArrowRight, ImagePlus, Loader2, Upload } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
 import {
@@ -10,7 +10,6 @@ import {
   PhotoStatusBadge,
 } from "@/components/photographer/PhotographerChrome";
 import { PhotoPager, PAGE_SIZE } from "@/components/photographer/PhotoPager";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/button";
 import { usePhotographerEvent } from "@/hooks/usePhotographerEvent";
 import { usePhotographerJob } from "@/context/PhotographerJobContext";
@@ -42,7 +41,15 @@ function isSupportedImageFile(file: File): boolean {
 }
 
 export default function PhotographerUploadPage() {
-  const { assignment, eventId, loading, error, reload } = usePhotographerEvent();
+  const {
+    assignments,
+    assignment,
+    eventId,
+    setSelectedEventId,
+    loading,
+    error,
+    reload,
+  } = usePhotographerEvent();
   const { updateUploadProgress, clearUploadJob } = usePhotographerJob();
   const inputRef = useRef<HTMLInputElement>(null);
   const uploadStartedAt = useRef<number>(0);
@@ -52,8 +59,6 @@ export default function PhotographerUploadPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loadingList, setLoadingList] = useState(false);
-
-  const assignedZone = assignment?.stationLabel?.trim() || "";
 
   const loadList = useCallback(async (eid: string, p: number) => {
     if (!eid) {
@@ -154,7 +159,7 @@ export default function PhotographerUploadPage() {
       const res = await bulkUploadPhotos(
         eventId,
         ok,
-        assignedZone || undefined,
+        undefined,
         (pct) => {
           const elapsed = (Date.now() - uploadStartedAt.current) / 1000;
           let eta: number | null = null;
@@ -222,6 +227,8 @@ export default function PhotographerUploadPage() {
 
         <AssignmentBanner
           assignment={assignment}
+          assignments={assignments}
+          onSelectEvent={setSelectedEventId}
           loading={loading}
           error={error}
           onRefresh={() => {
@@ -278,19 +285,6 @@ export default function PhotographerUploadPage() {
               JPG / PNG / WEBP · tối đa 25MB/file · ≤500 ảnh/lần (chia lô tự động
               &amp; lọc trùng SHA-256)
             </p>
-            {assignedZone ? (
-              <div className="mt-3 flex justify-center">
-                <Badge variant="cyan" className="gap-1 px-3 py-1">
-                  <MapPin className="size-3" />
-                  Zone ảnh: {assignedZone}
-                </Badge>
-              </div>
-            ) : eventId ? (
-              <p className="mt-3 text-xs font-medium text-amber-600 dark:text-amber-400">
-                Chưa gán khu vực — ảnh upload sẽ không gắn zone (Organizer có thể
-                gán station sau).
-              </p>
-            ) : null}
             <input
               ref={inputRef}
               type="file"

@@ -162,6 +162,21 @@ export type PhotoHourlyPointDto = {
   failed: number;
 };
 
+export type PhotoDailyPointDto = {
+  date: string;
+  label: string;
+  matched: number;
+  review: number;
+  discarded: number;
+  failed: number;
+};
+
+export type PhotoAvailableDateDto = {
+  date: string;
+  label: string;
+  count: number;
+};
+
 export type PhotoZoneStatDto = {
   zone: string;
   total: number;
@@ -211,6 +226,10 @@ export type PhotoAnalyticsDto = {
   thresholdReviewMin: number;
   confidenceHistogram: PhotoConfidenceBucketDto[];
   hourlyThroughput: PhotoHourlyPointDto[];
+  dailyThroughput?: PhotoDailyPointDto[];
+  availableDates?: PhotoAvailableDateDto[];
+  window?: string;
+  selectedDate?: string | null;
   zoneBreakdown: PhotoZoneStatDto[];
   topDiscardReasons: PhotoReasonCountDto[];
 };
@@ -425,11 +444,16 @@ export async function listPhotographerPhotos(
 }
 
 export async function getPhotographerPhotoAnalytics(
-  eventId: string
+  eventId: string,
+  opts?: { window?: "all" | "24h" | "7d" | "30d"; date?: string }
 ): Promise<PhotoAnalyticsDto> {
   try {
+    const params: Record<string, string> = {};
+    if (opts?.window && opts.window !== "all") params.window = opts.window;
+    if (opts?.date) params.date = opts.date;
     return (await api.get(
-      `${PHOTO_API}/photographer/events/${eventId}/analytics`
+      `${PHOTO_API}/photographer/events/${eventId}/analytics`,
+      { params }
     )) as PhotoAnalyticsDto;
   } catch (e) {
     throw new Error(getApiErrorMessage(e, "Không tải được thống kê ảnh."));

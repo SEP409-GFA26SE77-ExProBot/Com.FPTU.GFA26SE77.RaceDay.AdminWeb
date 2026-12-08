@@ -150,6 +150,12 @@ export const PHOTOGRAPHER_NAV: OpsRoleNav = {
       heading: "Công việc",
       items: [
         {
+          id: "assignments",
+          label: "Phân công & Bản đồ",
+          href: "/assignments",
+          icon: MapPin,
+        },
+        {
           id: "upload",
           label: "Tải ảnh lên",
           href: "/upload",

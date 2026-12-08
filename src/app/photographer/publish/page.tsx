@@ -235,7 +235,7 @@ function PhotographerPublishInner() {
   }[] = [
     {
       id: "ready",
-      label: "Xuất bản",
+      label: "Chờ xuất bản",
       count: readyUnfilteredTotal,
       icon: Rocket,
     },

@@ -300,7 +300,7 @@ function PhotographerOcrInner() {
         <PhotographerPageHeader
           icon={ScanSearch}
           title="Nhận diện BIB"
-          description="Đưa ảnh vào worker OCR (tối đa 500 ảnh/lần) và đối chiếu roster BIB. Có thể bấm Run tiếp hoặc Đồng bộ nếu tiến trình FE bị treo."
+          description="Đưa ảnh vào hệ thống nhận diện tự động (tối đa 500 ảnh/lần) và đối chiếu danh sách BIB của giải. Có thể bấm Run tiếp hoặc Đồng bộ trạng thái nếu tiến trình hiển thị bị chững."
           actions={
             <>
               {ocrRunning || queueActive > 0 ? (
@@ -371,7 +371,7 @@ function PhotographerOcrInner() {
                   kẹt &gt;4 phút trên worker)
                 </p>
                 <p className="text-xs opacity-90">
-                  Bấm «Đồng bộ trạng thái» để làm mới thanh tiến trình FE, hoặc «Khôi
+                  Bấm «Đồng bộ trạng thái» để cập nhật lại thanh tiến trình, hoặc «Khôi
                   phục &amp; Run tiếp» để đưa lại các ảnh đang kẹt/lỗi vào hàng đợi.
                 </p>
               </div>

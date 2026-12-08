@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  Calendar,
   Clock,
   Cpu,
   Download,
@@ -76,32 +77,55 @@ async function fetchBucketPages(
   return out;
 }
 
+type TimeWindow = "all" | "24h" | "7d" | "30d";
+type ChartMode = "daily" | "hourly";
+
 export default function PhotographerAnalyticsPage() {
-  const { assignment, eventId, loading, error, reload } = usePhotographerEvent();
+  const {
+    assignments,
+    assignment,
+    eventId,
+    setSelectedEventId,
+    loading,
+    error,
+    reload,
+  } = usePhotographerEvent();
   const [data, setData] = useState<PhotoAnalyticsDto | null>(null);
+  const [windowFilter, setWindowFilter] = useState<TimeWindow>("all");
+  const [selectedDate, setSelectedDate] = useState<string>("");
+  const [chartMode, setChartMode] = useState<ChartMode>("daily");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const refresh = useCallback(async (eid: string) => {
-    if (!eid) {
-      setData(null);
-      return;
-    }
-    setBusy(true);
-    try {
-      const next = await getPhotographerPhotoAnalytics(eid);
-      setData(next);
-    } catch (e) {
-      toastError(e, "Không tải thống kê.");
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const refresh = useCallback(
+    async (eid: string, win = windowFilter, dateStr = selectedDate) => {
+      if (!eid) {
+        setData(null);
+        return;
+      }
+      setBusy(true);
+      try {
+        const next = await getPhotographerPhotoAnalytics(eid, {
+          window: win,
+          date: dateStr || undefined,
+        });
+        setData(next);
+      } catch (e) {
+        toastError(e, "Không tải thống kê.");
+      } finally {
+        setBusy(false);
+      }
+    },
+    [windowFilter, selectedDate]
+  );
 
   useEffect(() => {
     if (!eventId) return;
     let cancelled = false;
-    getPhotographerPhotoAnalytics(eventId)
+    getPhotographerPhotoAnalytics(eventId, {
+      window: windowFilter,
+      date: selectedDate || undefined,
+    })
       .then((next) => {
         if (!cancelled) setData(next);
       })
@@ -111,7 +135,7 @@ export default function PhotographerAnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [eventId]);
+  }, [eventId, windowFilter, selectedDate]);
 
   const matchedTotal = (data?.matched ?? 0) + (data?.manualCorrected ?? 0);
   const reviewTotal = (data?.needsReview ?? 0) + (data?.runnerReported ?? 0);
@@ -217,6 +241,16 @@ export default function PhotographerAnalyticsPage() {
     let m = 1;
     for (const h of data.hourlyThroughput) {
       const sum = h.matched + h.review + h.discarded + h.failed;
+      if (sum > m) m = sum;
+    }
+    return m;
+  })();
+
+  const maxDayCount = (() => {
+    if (!data?.dailyThroughput?.length) return 1;
+    let m = 1;
+    for (const d of data.dailyThroughput) {
+      const sum = d.matched + d.review + d.discarded + d.failed;
       if (sum > m) m = sum;
     }
     return m;
@@ -354,6 +388,8 @@ export default function PhotographerAnalyticsPage() {
 
         <AssignmentBanner
           assignment={assignment}
+          assignments={assignments}
+          onSelectEvent={setSelectedEventId}
           loading={loading}
           error={error}
           onRefresh={() => {
@@ -361,6 +397,84 @@ export default function PhotographerAnalyticsPage() {
             if (eventId) void refresh(eventId);
           }}
         />
+
+        {/* Bộ lọc gộp theo khoảng thời gian & theo ngày */}
+        <section
+          aria-label="Bộ lọc thời gian thống kê"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: "Gộp toàn giải" },
+                { id: "30d", label: "30 ngày qua" },
+                { id: "7d", label: "7 ngày qua" },
+                { id: "24h", label: "24 giờ qua" },
+              ] as { id: TimeWindow; label: string }[]
+            ).map((opt) => {
+              const active = !selectedDate && windowFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setSelectedDate("");
+                    setWindowFilter(opt.id);
+                    if (opt.id === "24h") setChartMode("hourly");
+                    else setChartMode("daily");
+                  }}
+                  className={cn(
+                    "min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition",
+                    active
+                      ? "bg-cyan-600 text-white shadow-sm"
+                      : "bg-muted/60 text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Calendar className="size-4 text-cyan-600 dark:text-cyan-400" />
+            <select
+              value={selectedDate}
+              aria-label="Lọc theo ngày cụ thể"
+              disabled={busy}
+              onChange={(e) => {
+                const v = e.target.value;
+                setSelectedDate(v);
+                if (v) setChartMode("hourly");
+              }}
+              className="min-h-9 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-cyan-500"
+            >
+              <option value="">
+                Tất cả các ngày ({data?.availableDates?.length ?? 0} ngày)
+              </option>
+              {(data?.availableDates ?? []).map((d) => (
+                <option key={d.date} value={d.date}>
+                  Ngày {d.label} ({d.count.toLocaleString("vi-VN")} ảnh)
+                </option>
+              ))}
+            </select>
+            {selectedDate ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSelectedDate("");
+                  setChartMode("daily");
+                }}
+                className="h-9 text-xs"
+              >
+                Bỏ lọc ngày
+              </Button>
+            ) : null}
+          </div>
+        </section>
 
         {/* Clickable KPI Cards linking directly to operational proof */}
         <section aria-label="Tổng quan trạng thái pipeline ảnh" className="relative">
@@ -458,17 +572,17 @@ export default function PhotographerAnalyticsPage() {
             <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-bold uppercase tracking-wide">
-                  Độ trễ OCR (Upload → Xong)
+                  Độ trễ OCR (Median P50)
                 </span>
                 <Clock className="size-4 text-cyan-600 dark:text-cyan-400" />
               </div>
               <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
-                {data ? `${data.avgProcessingSeconds.toFixed(1)}s` : "—"}
+                {data ? `${data.p50ProcessingSeconds.toFixed(1)}s` : "—"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                P50 (Median):{" "}
+                TB:{" "}
                 <span className="font-semibold text-foreground">
-                  {data ? `${data.p50ProcessingSeconds.toFixed(1)}s` : "—"}
+                  {data ? `${data.avgProcessingSeconds.toFixed(1)}s` : "—"}
                 </span>{" "}
                 · P95:{" "}
                 <span className="font-semibold text-foreground">
@@ -480,19 +594,22 @@ export default function PhotographerAnalyticsPage() {
             <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-bold uppercase tracking-wide">
-                  Thông lượng (Throughput)
+                  Thông lượng xử lý
                 </span>
                 <Cpu className="size-4 text-emerald-600 dark:text-emerald-400" />
               </div>
               <p className="mt-2 text-2xl font-extrabold tabular-nums text-foreground">
-                {data ? `${data.lastHourProcessed} ảnh/1h` : "—"}
+                {data ? `${rates.processed.toLocaleString("vi-VN")} ảnh` : "—"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                24h qua:{" "}
+                1h qua:{" "}
                 <span className="font-semibold text-foreground">
-                  {data?.last24HoursProcessed ?? 0} ảnh
+                  {data?.lastHourProcessed ?? 0}
                 </span>{" "}
-                · Max {data?.workerMaxParallel ?? 1} worker song song
+                · 24h qua:{" "}
+                <span className="font-semibold text-foreground">
+                  {data?.last24HoursProcessed ?? 0}
+                </span>
               </p>
             </div>
 
@@ -547,85 +664,184 @@ export default function PhotographerAnalyticsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-extrabold text-foreground">
-                  Thông lượng xử lý 12 giờ gần nhất (UTC+7)
+                  {chartMode === "daily"
+                    ? "Thông lượng tổng hợp theo ngày (UTC+7)"
+                    : selectedDate
+                      ? `Thông lượng 24 giờ ngày ${selectedDate} (UTC+7)`
+                      : "Thông lượng xử lý 24 giờ gần nhất (UTC+7)"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Số ảnh hoàn tất OCR theo từng khung giờ (thực tế từ DB)
+                  {chartMode === "daily"
+                    ? "Gộp toàn bộ các đợt OCR theo ngày — bấm vào một ngày để xem chi tiết từng giờ."
+                    : "Số ảnh hoàn tất OCR theo từng khung giờ (00h–23h)."}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-muted-foreground">
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-2.5 rounded-sm bg-emerald-500" /> Khớp
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-2.5 rounded-sm bg-amber-400" /> Review
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-2.5 rounded-sm bg-muted-foreground" /> Loại
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="size-2.5 rounded-sm bg-rose-500" /> Lỗi
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setChartMode("daily")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 font-bold transition",
+                      chartMode === "daily"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Theo ngày
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartMode("hourly")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 font-bold transition",
+                      chartMode === "hourly"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Theo giờ (24h)
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2.5 rounded-sm bg-emerald-500" /> Khớp
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2.5 rounded-sm bg-amber-400" /> Review
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2.5 rounded-sm bg-muted-foreground" /> Loại
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2.5 rounded-sm bg-rose-500" /> Lỗi
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="mt-4 flex h-44 items-end gap-2 border-b border-border pb-2">
-              {(data?.hourlyThroughput ?? []).map((pt) => {
-                const sum = pt.matched + pt.review + pt.discarded + pt.failed;
-                const hPct =
-                  sum > 0
-                    ? Math.max(8, Math.round((sum / maxHourCount) * 100))
-                    : 2;
-                return (
-                  <div
-                    key={pt.hourLabel}
-                    className="flex h-full flex-1 flex-col items-center justify-end gap-1"
-                    title={`${pt.hourLabel}: Khớp ${pt.matched}, Review ${pt.review}, Loại ${pt.discarded}, Lỗi ${pt.failed}`}
-                  >
-                    <span className="text-[10px] font-bold tabular-nums text-muted-foreground">
-                      {sum > 0 ? sum : ""}
-                    </span>
-                    <div
-                      className="flex w-full max-w-[26px] flex-col-reverse overflow-hidden rounded-t-md bg-muted"
-                      style={{ height: `${hPct}%` }}
+            {chartMode === "daily" ? (
+              <div className="mt-4 flex h-44 items-end gap-2 overflow-x-auto border-b border-border pb-2">
+                {(data?.dailyThroughput ?? []).map((pt) => {
+                  const sum = pt.matched + pt.review + pt.discarded + pt.failed;
+                  const hPct =
+                    sum > 0
+                      ? Math.max(8, Math.round((sum / maxDayCount) * 100))
+                      : 2;
+                  return (
+                    <button
+                      type="button"
+                      key={pt.date}
+                      onClick={() => {
+                        setSelectedDate(pt.date);
+                        setChartMode("hourly");
+                      }}
+                      className="flex h-full min-w-[36px] flex-1 flex-col items-center justify-end gap-1 rounded-md hover:bg-muted/40"
+                      title={`Ngày ${pt.label}: Khớp ${pt.matched}, Review ${pt.review}, Loại ${pt.discarded}, Lỗi ${pt.failed} (bấm xem 24h)`}
                     >
-                      {pt.matched > 0 ? (
-                        <div
-                          className="bg-emerald-500"
-                          style={{ height: `${(pt.matched / sum) * 100}%` }}
-                        />
-                      ) : null}
-                      {pt.review > 0 ? (
-                        <div
-                          className="bg-amber-400"
-                          style={{ height: `${(pt.review / sum) * 100}%` }}
-                        />
-                      ) : null}
-                      {pt.discarded > 0 ? (
-                        <div
-                          className="bg-muted-foreground"
-                          style={{ height: `${(pt.discarded / sum) * 100}%` }}
-                        />
-                      ) : null}
-                      {pt.failed > 0 ? (
-                        <div
-                          className="bg-rose-500"
-                          style={{ height: `${(pt.failed / sum) * 100}%` }}
-                        />
-                      ) : null}
+                      <span className="text-[10px] font-bold tabular-nums text-muted-foreground">
+                        {sum > 0 ? sum : ""}
+                      </span>
+                      <div
+                        className="flex w-full max-w-[30px] flex-col-reverse overflow-hidden rounded-t-md bg-muted"
+                        style={{ height: `${hPct}%` }}
+                      >
+                        {pt.matched > 0 ? (
+                          <div
+                            className="bg-emerald-500"
+                            style={{ height: `${(pt.matched / sum) * 100}%` }}
+                          />
+                        ) : null}
+                        {pt.review > 0 ? (
+                          <div
+                            className="bg-amber-400"
+                            style={{ height: `${(pt.review / sum) * 100}%` }}
+                          />
+                        ) : null}
+                        {pt.discarded > 0 ? (
+                          <div
+                            className="bg-muted-foreground"
+                            style={{ height: `${(pt.discarded / sum) * 100}%` }}
+                          />
+                        ) : null}
+                        {pt.failed > 0 ? (
+                          <div
+                            className="bg-rose-500"
+                            style={{ height: `${(pt.failed / sum) * 100}%` }}
+                          />
+                        ) : null}
+                      </div>
+                      <span className="text-[10px] font-medium text-muted-foreground">
+                        {pt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+                {!data?.dailyThroughput?.length ? (
+                  <p className="w-full self-center text-center text-xs text-muted-foreground">
+                    Chưa có dữ liệu xử lý OCR trong khoảng thời gian đã chọn.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="mt-4 flex h-44 items-end gap-1 border-b border-border pb-2">
+                {(data?.hourlyThroughput ?? []).map((pt) => {
+                  const sum = pt.matched + pt.review + pt.discarded + pt.failed;
+                  const hPct =
+                    sum > 0
+                      ? Math.max(8, Math.round((sum / maxHourCount) * 100))
+                      : 2;
+                  return (
+                    <div
+                      key={pt.hourLabel}
+                      className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+                      title={`${pt.hourLabel}: Khớp ${pt.matched}, Review ${pt.review}, Loại ${pt.discarded}, Lỗi ${pt.failed}`}
+                    >
+                      <span className="text-[9px] font-bold tabular-nums text-muted-foreground">
+                        {sum > 0 ? sum : ""}
+                      </span>
+                      <div
+                        className="flex w-full max-w-[18px] flex-col-reverse overflow-hidden rounded-t-md bg-muted"
+                        style={{ height: `${hPct}%` }}
+                      >
+                        {pt.matched > 0 ? (
+                          <div
+                            className="bg-emerald-500"
+                            style={{ height: `${(pt.matched / sum) * 100}%` }}
+                          />
+                        ) : null}
+                        {pt.review > 0 ? (
+                          <div
+                            className="bg-amber-400"
+                            style={{ height: `${(pt.review / sum) * 100}%` }}
+                          />
+                        ) : null}
+                        {pt.discarded > 0 ? (
+                          <div
+                            className="bg-muted-foreground"
+                            style={{ height: `${(pt.discarded / sum) * 100}%` }}
+                          />
+                        ) : null}
+                        {pt.failed > 0 ? (
+                          <div
+                            className="bg-rose-500"
+                            style={{ height: `${(pt.failed / sum) * 100}%` }}
+                          />
+                        ) : null}
+                      </div>
+                      <span className="text-[9px] text-muted-foreground">
+                        {pt.hourLabel.slice(0, 2)}h
+                      </span>
                     </div>
-                    <span className="text-[10px] text-muted-foreground">
-                      {pt.hourLabel.slice(0, 2)}h
-                    </span>
-                  </div>
-                );
-              })}
-              {!data?.hourlyThroughput?.length ? (
-                <p className="w-full self-center text-center text-xs text-muted-foreground">
-                  Chưa có dữ liệu xử lý trong 12 giờ qua.
-                </p>
-              ) : null}
-            </div>
+                  );
+                })}
+                {!data?.hourlyThroughput?.length ? (
+                  <p className="w-full self-center text-center text-xs text-muted-foreground">
+                    Chưa có dữ liệu xử lý trong 24 giờ qua.
+                  </p>
+                ) : null}
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">

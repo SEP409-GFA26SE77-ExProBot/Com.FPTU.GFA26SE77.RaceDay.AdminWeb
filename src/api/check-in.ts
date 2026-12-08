@@ -65,6 +65,11 @@ export type CheckInResult = {
   kitCollectedAtUtc?: string | null;
 };
 
+export type StaffStationItemDto = {
+  stationId?: string | null;
+  stationLabel?: string | null;
+};
+
 export type StaffAssignmentDto = {
   eventId: string;
   eventName: string;
@@ -72,6 +77,7 @@ export type StaffAssignmentDto = {
   status: string;
   stationId?: string | null;
   stationLabel?: string | null;
+  stations?: StaffStationItemDto[];
   eventDate?: string | null;
   endDate?: string | null;
   startTime?: string | null;
