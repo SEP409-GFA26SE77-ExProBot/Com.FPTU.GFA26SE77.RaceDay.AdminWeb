@@ -19,6 +19,7 @@ import {
 import type { ManagerSystemErrorRefundDto } from "@/dto/finance.dto";
 import { getApiErrorMessage } from "@/lib/error";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { normalizeTransferMemo, transferMemoForRecipient } from "@/lib/transfer-memo";
 import {
   CheckCircle2,
   ExternalLink,
@@ -117,11 +118,13 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
   const [detailMode, setDetailMode] = useState<DetailMode>("view");
   const [rejectReason, setRejectReason] = useState("");
   const [receiptUrl, setReceiptUrl] = useState("");
+  const [transferMemoDraft, setTransferMemoDraft] = useState("");
   const [qrFailed, setQrFailed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const openDetail = (row: ManagerSystemErrorRefundDto) => {
+    setTransferMemoDraft(transferMemoForRecipient("HOAN TIEN", row.runnerName));
     setDetail(row);
     setDetailMode("view");
     setRejectReason("");
@@ -285,7 +288,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
     }
   };
 
-  const transferMemo = detail ? `HOAN TIEN RUNNER ${detail.id.replaceAll("-", "")}` : "";
+  const transferMemo = transferMemoDraft.trim();
   const canShowQr = Boolean(detail?.bankAccount
     && /^[0-9]{6}$/.test(detail.bankAccount.bin || "")
     && /^[0-9]{6,19}$/.test(detail.bankAccount.accountNumber)
@@ -653,7 +656,7 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                         <p className="text-center font-semibold">QR chuyển khoản hoàn tiền</p>
                         {canShowQr && !qrFailed ? (
                           /* eslint-disable-next-line @next/next/no-img-element */
-                          <img key={detail.id} referrerPolicy="no-referrer" width={260} height={260}
+                          <img key={`${detail.id}:${transferMemo}`} referrerPolicy="no-referrer" width={260} height={260}
                             className="mx-auto max-w-full" alt="QR chuyển khoản hoàn tiền cho runner"
                             src={`https://img.vietqr.io/image/${encodeURIComponent(detail.bankAccount.bin!)}-${encodeURIComponent(detail.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(detail.refundAmount)}&addInfo=${encodeURIComponent(transferMemo)}`}
                             onError={() => setQrFailed(true)} />
@@ -668,12 +671,22 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
                           <p>Số tài khoản: <span className="font-mono">{detail.bankAccount.accountNumber}</span></p>
                           <p>Chủ tài khoản: <strong>{detail.bankAccount.accountHolderName}</strong></p>
                           <p>Số tiền hoàn: <strong>{money(detail.refundAmount)}</strong></p>
-                          <p>Nội dung: <span className="break-all font-mono">{transferMemo}</span></p>
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="refund-transfer-memo" className="block font-medium">Nội dung chuyển khoản</label>
+                          <input id="refund-transfer-memo" value={transferMemoDraft} maxLength={50}
+                            disabled={Boolean(busyId)} aria-describedby="refund-transfer-memo-hint"
+                            onChange={(e) => {
+                              setTransferMemoDraft(normalizeTransferMemo(e.target.value));
+                              setQrFailed(false);
+                            }}
+                            className="min-h-11 w-full rounded-xl border border-input bg-background px-3 py-2" />
+                          <p id="refund-transfer-memo-hint" className="text-xs text-muted-foreground">Có thể sửa, tối đa 50 ký tự không dấu. QR cập nhật theo nội dung này; để trống nếu không cần nội dung.</p>
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <Button type="button" variant="outline" className="min-h-11" disabled={Boolean(busyId)}
                             onClick={() => void copyTransferInfo(detail.bankAccount!.accountNumber)}>Sao chép STK</Button>
-                          <Button type="button" variant="outline" className="min-h-11" disabled={Boolean(busyId)}
+                          <Button type="button" variant="outline" className="min-h-11" disabled={Boolean(busyId) || !transferMemo}
                             onClick={() => void copyTransferInfo(transferMemo)}>Sao chép nội dung</Button>
                         </div>
                         <p className="text-xs text-muted-foreground">Kiểm tra tên người nhận, số tiền và nội dung trong app ngân hàng trước khi xác nhận chuyển tiền.</p>

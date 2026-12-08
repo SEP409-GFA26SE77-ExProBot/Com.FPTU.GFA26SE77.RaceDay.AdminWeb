@@ -19,6 +19,7 @@ import {
 } from "@/api/admin-finance";
 import type { AdminPayoutRequestDto } from "@/dto/finance.dto";
 import { getApiErrorMessage } from "@/lib/error";
+import { normalizeTransferMemo, transferMemoForRecipient } from "@/lib/transfer-memo";
 import { CheckCircle2, Landmark, RefreshCw, XCircle } from "lucide-react";
 
 const C = "#8B5CF6";
@@ -54,6 +55,7 @@ export default function ManagerPayoutsPage() {
     row: AdminPayoutRequestDto;
   } | null>(null);
   const [receiptUrl, setReceiptUrl] = useState("");
+  const [transferMemoDraft, setTransferMemoDraft] = useState("");
   const [rejectReason, setRejectReason] = useState("");
 
   const load = useCallback(async () => {
@@ -81,6 +83,7 @@ export default function ManagerPayoutsPage() {
   };
 
   const openDialog = (mode: DialogMode, row: AdminPayoutRequestDto) => {
+    setTransferMemoDraft(transferMemoForRecipient("GIAI NGAN", row.organizerName));
     setReceiptUrl("");
     setRejectReason("");
     setDialog({ mode, row });
@@ -140,7 +143,7 @@ export default function ManagerPayoutsPage() {
     }
   };
 
-  const transferMemo = dialog ? `GIAI NGAN BTC ${dialog.row.id.replaceAll("-", "")}` : "";
+  const transferMemo = transferMemoDraft.trim();
 
   return (
     <RouteTab tab="payouts">
@@ -376,14 +379,21 @@ export default function ManagerPayoutsPage() {
                 </div>
                 {dialog.row.bankAccount.bin ? <div className="space-y-2 text-center">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img key={dialog.row.id} referrerPolicy="no-referrer" width={260} height={260}
+                  <img key={`${dialog.row.id}:${transferMemo}`} referrerPolicy="no-referrer" width={260} height={260}
                     className="mx-auto max-w-full" alt="QR chuyển khoản giải ngân cho organizer"
                     src={`https://img.vietqr.io/image/${encodeURIComponent(dialog.row.bankAccount.bin)}-${encodeURIComponent(dialog.row.bankAccount.accountNumber)}-qr_only.svg?amount=${encodeURIComponent(dialog.row.amount)}&addInfo=${encodeURIComponent(transferMemo)}`}
                     onError={e => { e.currentTarget.hidden = true; }} />
-                  <p className="text-xs">Nội dung: <span className="break-all font-mono">{transferMemo}</span></p>
+                  <div className="space-y-1 text-left">
+                    <label htmlFor="payout-transfer-memo" className="block text-sm font-medium">Nội dung chuyển khoản</label>
+                    <input id="payout-transfer-memo" value={transferMemoDraft} maxLength={50}
+                      disabled={Boolean(busyId)} aria-describedby="payout-transfer-memo-hint"
+                      onChange={(e) => setTransferMemoDraft(normalizeTransferMemo(e.target.value))}
+                      className="min-h-11 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+                    <p id="payout-transfer-memo-hint" className="text-xs text-muted-foreground">Có thể sửa, tối đa 50 ký tự không dấu. QR cập nhật theo nội dung này; để trống nếu không cần nội dung.</p>
+                  </div>
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(dialog.row.bankAccount.accountNumber)}>Sao chép STK</Button>
-                    <Button variant="outline" type="button" onClick={() => void navigator.clipboard.writeText(transferMemo)}>Sao chép nội dung</Button>
+                    <Button variant="outline" type="button" disabled={!transferMemo || Boolean(busyId)} onClick={() => void navigator.clipboard.writeText(transferMemo)}>Sao chép nội dung</Button>
                   </div>
                   <p className="text-xs text-muted-foreground">Kiểm tra tên người nhận và số tiền trong app ngân hàng. Nếu QR không tải được, dùng thông tin chuyển khoản hiển thị ở đây.</p>
                 </div> : <p role="alert" className="text-sm text-amber-700">Yêu cầu cũ chưa có mã ngân hàng đã xác minh. Vui lòng từ chối để organizer kiểm tra tài khoản và gửi yêu cầu mới.</p>}
