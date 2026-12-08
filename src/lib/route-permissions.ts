@@ -19,7 +19,7 @@ export const ROLE_ROUTES: Record<string, string[]> = {
   ],
   RACE_STAFF: [
     "checkpoint", "map", "map-demo", "scanner", "manual", "issues", "status", "notifications", "emergency", "medical",
-    "cutoff", "inventory", "timeline", "timing-reports",
+    "cutoff", "inventory", "timeline", "timing-reports", "race-status",
   ],
   PHOTOGRAPHER: [
     "assignments", "upload", "ocr", "corrections", "analytics", "publish", "requests",

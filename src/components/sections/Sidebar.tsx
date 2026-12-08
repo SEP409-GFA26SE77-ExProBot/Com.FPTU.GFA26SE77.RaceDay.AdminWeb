@@ -44,6 +44,7 @@ import {
   UsersRound,
   MessageSquareWarning,
   TimerReset,
+  UserX,
 } from "lucide-react";
 
 export interface SidebarProps {
@@ -122,6 +123,8 @@ function renderNavIcon(id: string, color: string, isActive: boolean) {
       return <MessageSquareWarning {...iconProps} />;
     case "timing-reports":
       return <TimerReset {...iconProps} />;
+    case "race-status":
+      return <UserX {...iconProps} />;
     case "stats":
       return <BarChart3 {...iconProps} />;
     case "assignments":
