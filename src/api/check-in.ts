@@ -3,6 +3,36 @@ import { getApiErrorMessage } from "@/lib/error";
 
 const EVENT_API = "api/v1/event";
 
+export type CheckInPreview = {
+  registrationId: string;
+  eventId: string;
+  bibNumber: string;
+  fullName: string;
+  idNumber?: string | null;
+  status: string;
+  checkedIn: boolean;
+  checkedInAtUtc?: string | null;
+  distanceLabel?: string | null;
+  distanceKm?: number | null;
+  shirtType?: string | null;
+  shirtSize?: string | null;
+  shirtColor?: string | null;
+  fromCache?: boolean;
+};
+
+/** Tra cứu chỉ đọc; chỉ POST /check-in sau khi staff bấm Verify. */
+export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPreview> {
+  try {
+    return (await api.post(`${EVENT_API}/check-in/preview`, body)) as CheckInPreview;
+  } catch (e) {
+    const source = e as { response?: unknown; code?: string };
+    throw Object.assign(new Error(getApiErrorMessage(e, "Không tra được thông tin runner.")), {
+      response: source?.response,
+      code: source?.code,
+    });
+  }
+}
+
 export type CheckInRequest = {
   eventId: string;
   bib?: string;
