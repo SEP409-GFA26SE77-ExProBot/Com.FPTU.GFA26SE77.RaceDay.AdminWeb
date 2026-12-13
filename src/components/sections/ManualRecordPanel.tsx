@@ -6,7 +6,7 @@ import { IdCard, Info, Loader2 } from "lucide-react";
 type Props = {
   busy: boolean;
   disabled: boolean;
-  /** Gửi POST /check-in với idNumber; kết quả hiện ở khung dưới camera. */
+  /** Tra cứu preview; staff xác minh thông tin rồi mới check-in. */
   onSubmit: (idNumber: string) => void | Promise<void>;
 };
 
@@ -61,7 +61,7 @@ export default function ManualRecordPanel({ busy, disabled, onSubmit }: Props) {
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
         <span>
           Dùng khi VĐV không có QR. Đối chiếu CCCD với giấy tờ gốc trước khi phát kit. Bỏ qua khoảng trắng, dấu chấm,
-          gạch nối. Cần kết nối mạng. Kết quả và nút «Xác nhận đã nhận kit» hiện dưới camera.
+          gạch nối. Cần kết nối mạng. Thông tin hiện dưới camera; bấm «Verify check-in» để ghi nhận.
         </span>
       </p>
 
@@ -71,7 +71,7 @@ export default function ManualRecordPanel({ busy, disabled, onSubmit }: Props) {
         className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 text-sm font-bold text-white disabled:opacity-50"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-        {busy ? "Đang tra…" : "Check-in bằng CCCD"}
+        {busy ? "Đang tra…" : "Tra cứu CCCD"}
       </button>
     </form>
   );
