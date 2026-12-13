@@ -17,6 +17,26 @@ export async function getAdminEventById(
   return api.get(`${MANAGER_EVENT_API}/${eventId}`);
 }
 
+export type AdminEventStaffMember = {
+  id: string;
+  eventId: string;
+  role: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  status: string;
+  stationId?: string | null;
+  stationLabel?: string | null;
+};
+
+/** GET /api/v1/event/manager/{id}/staff */
+export async function listManagerEventStaff(
+  eventId: string
+): Promise<AdminEventStaffMember[]> {
+  const data = await api.get(`${MANAGER_EVENT_API}/${eventId}/staff`);
+  return Array.isArray(data) ? (data as AdminEventStaffMember[]) : [];
+}
+
 /**
  * POST /api/v1/event/manager/{id}/approve
  * openRegistration false → approved (Sắp mở); true → registration-open (Đang mở)

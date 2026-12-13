@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   Building2,
   Calendar,
@@ -25,7 +26,9 @@ import {
 import {
   approveEvent,
   getAdminEventById,
+  listManagerEventStaff,
   rejectEvent,
+  type AdminEventStaffMember,
 } from "@/api/admin-events";
 import { getEventCourse, courseHasRoute } from "@/api/race-map";
 import { Badge, Button, Card } from "@/components/ui";
@@ -41,6 +44,7 @@ import { courseToRoute, courseToCheckpoints } from "@/lib/race-map.mapper";
 import {
   buildOrganizerSetupChecklist,
   checklistReady,
+  type ChecklistStaffHint,
   type SetupCheckId,
   type SetupCheckItem,
 } from "@/lib/organizer-setup-checklist";
@@ -69,6 +73,7 @@ const SECTION_NAV: { id: SetupCheckId; label: string; icon: typeof FileText }[] 
     { id: "pricing", label: "Giá vé", icon: Ticket },
     { id: "docs", label: "Tài liệu", icon: FileText },
     { id: "map", label: "Bản đồ", icon: Navigation },
+    { id: "staff", label: "Nhân sự", icon: Users },
   ];
 
 export default function ManagerEventReviewPage() {
@@ -90,6 +95,7 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
     basic: true,
     map: true,
     docs: true,
+    staff: true,
   });
   const [activeDistanceIdx, setActiveDistanceIdx] = useState(0);
   /** Keep successful empty courses; null means the request failed. */
@@ -98,14 +104,29 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
   >({});
   const [courseErrors, setCourseErrors] = useState<Record<string, string>>({});
   const [coursesLoaded, setCoursesLoaded] = useState(false);
+  const [staffMembers, setStaffMembers] = useState<AdminEventStaffMember[]>([]);
+  const [staffLoaded, setStaffLoaded] = useState(false);
+  const [staffError, setStaffError] = useState<string | undefined>(undefined);
+  const [confirmApproveWarn, setConfirmApproveWarn] = useState(false);
 
   useEffect(() => {
     let active = true;
     async function load() {
       try {
-        const data = await getAdminEventById(eventId);
+        const [data, staffRes] = await Promise.all([
+          getAdminEventById(eventId),
+          listManagerEventStaff(eventId)
+            .then((items) => ({ items, error: undefined as string | undefined }))
+            .catch((err) => ({
+              items: [] as AdminEventStaffMember[],
+              error: getApiErrorMessage(err, "Không tải được danh sách nhân sự."),
+            })),
+        ]);
         if (!active) return;
         setEvent(data);
+        setStaffMembers(staffRes.items);
+        setStaffError(staffRes.error);
+        setStaffLoaded(true);
 
         const distances = data.distances || [];
         if (distances.length === 0) {
@@ -146,23 +167,77 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
     if (!event) return undefined;
     const distances = event.distances || [];
     if (!coursesLoaded) {
-      return { mapOk: false, mapSummary: "Đang kiểm tra map…" };
+      return {
+        mapOk: false,
+        mapSummary: "Đang kiểm tra map…",
+        checkpointWarnings: [] as string[],
+      };
     }
     const withMap = distances.filter(
       (d) => d.id && courseHasRoute(coursesByDistanceId[d.id] ?? null)
     ).length;
     const mapOk = withMap > 0;
+    const checkpointWarnings: string[] = [];
+    const missingMap = distances.filter(
+      (d) => !d.id || !courseHasRoute(coursesByDistanceId[d.id] ?? null)
+    );
+    if (missingMap.length > 0) {
+      checkpointWarnings.push(
+        `${missingMap.length}/${distances.length} cự ly chưa có cung đường (${missingMap
+          .map((d) => d.name || `${d.distanceKm}K`)
+          .join(", ")}).`
+      );
+    }
+    const noMidCp = distances.filter((d) => {
+      const c = d.id ? coursesByDistanceId[d.id] : null;
+      if (!courseHasRoute(c ?? null)) return false;
+      return !(c?.checkpoints || []).some(
+        (cp) => cp.type === "cp" || cp.type === "aid"
+      );
+    });
+    if (noMidCp.length > 0) {
+      checkpointWarnings.push(
+        `Cự ly chưa có checkpoint / điểm tiếp tế trung gian: ${noMidCp
+          .map((d) => d.name || `${d.distanceKm}K`)
+          .join(", ")}.`
+      );
+    }
     return {
       mapOk,
       mapSummary: mapOk
         ? `${withMap}/${distances.length} cự ly có cung đường`
         : Object.keys(courseErrors).length ? "Không tải được cung đường từ Map API" : "Chưa thiết lập cung đường",
+      checkpointWarnings,
     };
   }, [event, coursesByDistanceId, coursesLoaded, courseErrors]);
 
+  const activeStaff = useMemo(
+    () => staffMembers.filter((m) => m.status !== "revoked"),
+    [staffMembers]
+  );
+  const raceStaffCount = useMemo(
+    () => activeStaff.filter((m) => m.role === "race-staff").length,
+    [activeStaff]
+  );
+  const photographerCount = useMemo(
+    () => activeStaff.filter((m) => m.role === "photographer").length,
+    [activeStaff]
+  );
+  const staffRolesOk =
+    staffLoaded && !staffError && raceStaffCount >= 1 && photographerCount >= 1;
+  const staffHint = useMemo<ChecklistStaffHint>(
+    () => ({
+      staffLoaded,
+      staffError,
+      raceStaffCount,
+      photographerCount,
+    }),
+    [staffLoaded, staffError, raceStaffCount, photographerCount]
+  );
+
   const checks = useMemo(
-    () => (event ? buildOrganizerSetupChecklist(event, mapHint) : []),
-    [event, mapHint]
+    () => (event ? buildOrganizerSetupChecklist(event, mapHint, staffHint) : []),
+    [event, mapHint, staffHint]
   );
   const checkById = useMemo(() => {
     const m = new Map<SetupCheckId, SetupCheckItem>();
@@ -170,6 +245,14 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
     return m;
   }, [checks]);
   const ready = checklistReady(checks);
+  const checkpointWarnings = mapHint?.checkpointWarnings ?? [];
+  const missingStaffRoles: string[] = [];
+  if (staffLoaded && !staffError) {
+    if (raceStaffCount < 1) missingStaffRoles.push("Race Staff");
+    if (photographerCount < 1) missingStaffRoles.push("Photographer");
+  }
+  const hasApprovalWarnings =
+    missingStaffRoles.length > 0 || checkpointWarnings.length > 0;
   const distances = event?.distances || [];
   const activeDistance = distances[activeDistanceIdx] || distances[0];
   const docs = event?.documents || [];
@@ -186,8 +269,19 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
   const toggle = (id: string) =>
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
 
-  const handleApprove = async () => {
+  const handleApprove = async (forceWithWarnings = false) => {
     if (!event || busy) return;
+    if (staffLoaded && !staffError && !staffRolesOk) {
+      setError(
+        `Không thể duyệt giải: thiếu vai trò nhân sự bắt buộc (${missingStaffRoles.join(", ")}). Cần tối thiểu 1 Race Staff và 1 Photographer.`
+      );
+      return;
+    }
+    if (!forceWithWarnings && (checkpointWarnings.length > 0 || !ready)) {
+      setConfirmApproveWarn(true);
+      return;
+    }
+    setConfirmApproveWarn(false);
     setBusy(true);
     setError(null);
     try {
@@ -299,9 +393,14 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
             <Button
               type="button"
               size="sm"
-              disabled={busy}
-              onClick={() => void handleApprove()}
-              className="gap-1 bg-emerald-600 text-white hover:bg-emerald-700"
+              disabled={busy || (staffLoaded && !staffError && !staffRolesOk)}
+              title={
+                staffLoaded && !staffError && !staffRolesOk
+                  ? `Cần đủ Race Staff và Photographer trước khi duyệt (thiếu: ${missingStaffRoles.join(", ")})`
+                  : undefined
+              }
+              onClick={() => void handleApprove(false)}
+              className="gap-1 bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -312,6 +411,56 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
             </Button>
           </div>
         </div>
+
+        {hasApprovalWarnings ? (
+          <Card className="space-y-1.5 border-amber-300 bg-amber-50/70 p-4 text-xs text-amber-900">
+            <p className="flex items-center gap-1.5 font-bold uppercase text-amber-800">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              Cảnh báo thiếu vai trò nhân sự / checkpoint
+            </p>
+            {missingStaffRoles.length > 0 ? (
+              <p>
+                • Chưa đủ vai trò nhân sự bắt buộc: thiếu{" "}
+                <strong>{missingStaffRoles.join(" và ")}</strong> (cần tối
+                thiểu 1 Race Staff và 1 Photographer mới được duyệt).
+              </p>
+            ) : null}
+            {checkpointWarnings.map((w) => (
+              <p key={w}>• {w}</p>
+            ))}
+          </Card>
+        ) : null}
+
+        {confirmApproveWarn ? (
+          <Card className="space-y-3 border-amber-400 bg-amber-50 p-4">
+            <p className="text-xs font-bold uppercase text-amber-800">
+              Xác nhận duyệt khi còn cảnh báo
+            </p>
+            <p className="text-xs text-amber-900">
+              Hồ sơ vẫn còn cảnh báo về checklist hoặc checkpoint trên bản đồ. Bạn có chắc chắn muốn duyệt giải này không?
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirmApproveWarn(false)}
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={() => void handleApprove(true)}
+                className="bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                Vẫn duyệt
+              </Button>
+            </div>
+          </Card>
+        ) : null}
 
         {error ? (
           <div className="rounded-xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-sm text-red-600">
@@ -487,6 +636,15 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
                           coursesLoaded={coursesLoaded}
                           activeCourse={activeCourse}
                           courseError={courseErrors[activeDistance?.id ?? ""]}
+                        />
+                      ) : null}
+                      {s.id === "staff" ? (
+                        <StaffDetail
+                          members={activeStaff}
+                          loaded={staffLoaded}
+                          error={staffError}
+                          raceStaffCount={raceStaffCount}
+                          photographerCount={photographerCount}
                         />
                       ) : null}
                     </div>
@@ -771,28 +929,42 @@ function DocsDetail({
 }
 
 function MapLegend() {
-  const items: { color: string; label: string; hint: string }[] = [
-    { color: "#0f766e", label: "Xuất phát (S)", hint: "Điểm start" },
-    { color: "#b91c1c", label: "Vạch đích (F)", hint: "Điểm finish" },
-    { color: "#c2410c", label: "Chấm cam", hint: "Checkpoint timing (CP)" },
-    { color: "#a16207", label: "Chấm nâu", hint: "Điểm tiếp tế (aid)" },
-    { color: "#3B82F6", label: "Chấm xanh", hint: "Trạm nước (water)" },
-    { color: "#EF4444", label: "Chấm đỏ", hint: "Trạm y tế (medical)" },
-    { color: "#c2410c", label: "Cutoff", hint: "Điểm giới hạn thời gian" },
-    { color: "#ea580c", label: "Đường cam", hint: "Polyline cung đường" },
+  const items: {
+    color: string;
+    label: string;
+    hint: string;
+    shape: "circle" | "square" | "line";
+    badge?: string;
+  }[] = [
+    { color: "#0f766e", label: "Xuất phát (S)", hint: "Điểm xuất phát", shape: "circle", badge: "S" },
+    { color: "#dc2626", label: "Vạch đích (F)", hint: "Điểm về đích", shape: "circle", badge: "F" },
+    { color: "#2563eb", label: "Checkpoint (CP)", hint: "Điểm kiểm soát", shape: "square", badge: "1" },
+    { color: "#7c3aed", label: "Điểm tiếp tế", hint: "Trạm tiếp tế", shape: "square", badge: "1" },
+    { color: "#ea580c", label: "Cung đường", hint: "Tuyến đường chạy", shape: "line" },
   ];
   return (
     <div className="rounded-xl border border-border bg-muted/20 px-3 py-2.5">
       <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
         Chú thích bản đồ
       </p>
-      <ul className="grid gap-1.5 sm:grid-cols-2">
+      <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((it) => (
           <li key={it.label} className="flex items-center gap-2 text-xs">
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white"
-              style={{ background: it.color }}
-            />
+            {it.shape === "line" ? (
+              <span
+                className="h-1 w-4 shrink-0 rounded-full"
+                style={{ background: it.color }}
+              />
+            ) : (
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center text-[9px] font-bold text-white ring-1 ring-white/80 ${
+                  it.shape === "circle" ? "rounded-full" : "rounded-[4px]"
+                }`}
+                style={{ background: it.color }}
+              >
+                {it.badge ?? ""}
+              </span>
+            )}
             <span>
               <span className="font-semibold text-foreground">{it.label}</span>
               <span className="text-muted-foreground"> — {it.hint}</span>
@@ -800,6 +972,102 @@ function MapLegend() {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function StaffDetail({
+  members,
+  loaded,
+  error,
+  raceStaffCount,
+  photographerCount,
+}: {
+  members: AdminEventStaffMember[];
+  loaded: boolean;
+  error?: string;
+  raceStaffCount: number;
+  photographerCount: number;
+}) {
+  if (!loaded) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+        Đang tải danh sách nhân sự…
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+        {error}
+      </p>
+    );
+  }
+  const missing: string[] = [];
+  if (raceStaffCount < 1) missing.push("Race Staff");
+  if (photographerCount < 1) missing.push("Photographer");
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2 text-xs">
+        <span
+          className={`rounded-full px-3 py-1 font-bold ${
+            raceStaffCount >= 1
+              ? "bg-emerald-500/15 text-emerald-700"
+              : "bg-red-500/15 text-red-700"
+          }`}
+        >
+          Race Staff: {raceStaffCount}
+        </span>
+        <span
+          className={`rounded-full px-3 py-1 font-bold ${
+            photographerCount >= 1
+              ? "bg-emerald-500/15 text-emerald-700"
+              : "bg-red-500/15 text-red-700"
+          }`}
+        >
+          Photographer: {photographerCount}
+        </span>
+      </div>
+
+      {missing.length > 0 ? (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          Chưa đủ nhân sự bắt buộc: thiếu <strong>{missing.join(" và ")}</strong>. Organizer phải bổ sung đủ cả 2 vai trò mới được duyệt.
+        </p>
+      ) : null}
+
+      {members.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Chưa có nhân sự nào được phân công cho giải này.
+        </p>
+      ) : (
+        <ul className="space-y-1.5">
+          {members.map((m) => (
+            <li
+              key={m.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs"
+            >
+              <div>
+                <p className="font-semibold text-foreground">{m.fullName}</p>
+                <p className="text-muted-foreground">
+                  {m.email}
+                  {m.stationLabel ? ` · ${m.stationLabel}` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Badge
+                  type={m.role === "photographer" ? "violet" : "green"}
+                  label={m.role === "photographer" ? "Photographer" : "Race Staff"}
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  {m.status === "active" ? "Hoạt động" : "Đã mời"}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -894,13 +1162,6 @@ function MapDetail({
 
       <MapLegend />
 
-      {activeCourse && (
-        <div className="space-y-1 text-xs text-muted-foreground">
-          <p>{activeCourse.title || d.name || "Cung đường"} · {activeCourse.distanceKm} km · {activeCourse.waypoints.length} điểm điều hướng · {activeCourse.checkpoints.length} điểm trên đường</p>
-          <p>Cập nhật: <time dateTime={activeCourse.updatedAt}>{formatDt(activeCourse.updatedAt)}</time></p>
-        </div>
-      )}
-
       {!coursesLoaded ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
@@ -909,26 +1170,15 @@ function MapDetail({
       ) : courseError ? (
         <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/5 px-3 py-2.5 text-xs text-red-600">{courseError}</p>
       ) : route.length > 1 ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            {activeCourse?.title || d.name || "Cung đường"}
-            {activeCourse?.distanceKm
-              ? ` · ${activeCourse.distanceKm.toFixed(2)} km`
-              : ""}
-            {checkpoints.length
-              ? ` · ${checkpoints.length} điểm kiểm soát / hỗ trợ`
-              : ""}
-          </p>
-          <div className="overflow-hidden rounded-xl border border-border">
-            <RaceRouteMap
-              route={route}
-              startPoint={startPoint}
-              finishPoint={finishPoint}
-              checkpoints={checkpoints}
-              height="320px"
-              routeColor="#ea580c"
-            />
-          </div>
+        <div className="overflow-hidden rounded-xl border border-border">
+          <RaceRouteMap
+            route={route}
+            startPoint={startPoint}
+            finishPoint={finishPoint}
+            checkpoints={checkpoints}
+            height="320px"
+            routeColor="#ea580c"
+          />
         </div>
       ) : (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
