@@ -542,7 +542,13 @@ function BasicDetail({ event }: { event: RaceEventDto }) {
       <Row label="Địa điểm" value={event.location} />
       <Row label="Ngày tổ chức" value={event.date} />
       <Row label="Ngày kết thúc" value={event.endDate} />
-      <Row label="Giờ xuất phát" value={event.startTime} />
+      {event.distances?.map((distance, index) => (
+  <div key={distance.id ?? index}>
+   
+
+
+  </div>
+))}
       <Row
         label="Quy mô"
         value={`${(event.totalRunners ?? 0).toLocaleString("vi-VN")} VĐV`}
@@ -629,7 +635,7 @@ function PriceTableOnly({ event }: { event: RaceEventDto }) {
                 {row.name || `${row.distanceKm}K`}
               </td>
               <td className="py-2 pr-3">
-                {formatMoney(row.price, row.currency || "VND")}
+            {formatMoney(row.basePrice, row.currency || "VND")}
               </td>
               <td className="py-2">
                 {(row.capacity ?? 0).toLocaleString("vi-VN")}
@@ -660,6 +666,7 @@ function DistancesDetail({
     );
   }
   const d = distances[activeIdx] || distances[0];
+  console.log("DISTANCE DATA:", d);
   const hasMap = Boolean(
     d.id && courseHasRoute(coursesByDistanceId[d.id] ?? null)
   );
@@ -698,9 +705,17 @@ function DistancesDetail({
           value={(d.capacity ?? 0).toLocaleString("vi-VN")}
         />
         <Row
-          label="Giá"
-          value={formatMoney(d.price, d.currency || "VND")}
-        />
+  label="Giá"
+  value={formatMoney(d.basePrice, d.currency || "VND")}
+/>
+          <Row
+    label="Giờ xuất phát"
+    value={d.startAt ?? "Chưa cập nhật"}
+  />
+  <Row
+    label="Giờ kết thúc"
+    value={d.endAt ?? "Chưa cập nhật"}
+  />
         <Row
           label="Bản đồ"
           value={hasMap ? "Đã có cung đường" : "Chưa thiết lập map"}
@@ -817,6 +832,7 @@ function MapDetail({
     );
   }
   const d = distances[activeIdx] || distances[0];
+  console.log("DISTANCE DATA:", d);
   const start = activeCourse?.checkpoints?.find((c) => c.type === "start");
   const finish = activeCourse?.checkpoints?.find((c) => c.type === "finish");
   const startPoint = {
