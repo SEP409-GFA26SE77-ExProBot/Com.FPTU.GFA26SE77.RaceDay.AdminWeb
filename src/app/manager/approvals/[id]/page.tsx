@@ -635,6 +635,7 @@ function PriceTableOnly({ event }: { event: RaceEventDto }) {
                 {row.name || `${row.distanceKm}K`}
               </td>
               <td className="py-2 pr-3">
+            {formatMoney(row.basePrice, row.currency || "VND")}
               </td>
               <td className="py-2">
                 {(row.capacity ?? 0).toLocaleString("vi-VN")}
