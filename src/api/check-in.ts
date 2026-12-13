@@ -3,6 +3,65 @@ import { getApiErrorMessage } from "@/lib/error";
 
 const EVENT_API = "api/v1/event";
 
+export type StaffRegistration = {
+  id: string;
+  distanceId: string;
+  fullName: string;
+  bibNumber: string | null;
+  distanceLabel: string | null;
+  status: string;
+  raceStatus: string;
+  checkedInAtUtc: string | null;
+  kitCollectedAtUtc: string | null;
+  startedAtUtc: string | null;
+  finishedAtUtc: string | null;
+  phone: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  bloodType: string | null;
+  medicalCodes: string[] | null;
+  shirtType: string | null;
+  shirtSize: string | null;
+  shirtColor: string | null;
+};
+
+export function listEventRegistrations(eventId: string) {
+  return api.get<StaffRegistration[], StaffRegistration[]>(
+    `${EVENT_API}/organizer/${encodeURIComponent(eventId)}/registrations`
+  );
+}
+
+export type EmergencyContact = Omit<StaffRegistration,
+  "id" | "fullName" | "distanceLabel" | "kitCollectedAtUtc" | "startedAtUtc" | "bibNumber"
+  | "heightCm" | "weightKg"
+> & {
+  registrationId: string;
+  eventId: string;
+  bibNumber: string;
+  runnerName: string;
+  distanceName: string;
+  distanceKm: number;
+  email: string;
+  idNumber: string | null;
+  healthCertFileName: string | null;
+  healthCertUrl: string | null;
+  isProxy: boolean;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  emergencyContactRelationship: string | null;
+  waiverAccepted: boolean;
+  waiverAcceptedAtUtc: string | null;
+};
+
+export function getEmergencyContact(eventId: string, bibNumber: string, distanceId?: string) {
+  return api.get<EmergencyContact, EmergencyContact>(
+    `${EVENT_API}/staff/events/${encodeURIComponent(eventId)}/emergency-contact`,
+    { params: { bibNumber, distanceId } }
+  );
+}
+
 export type CheckInPreview = {
   registrationId: string;
   eventId: string;
