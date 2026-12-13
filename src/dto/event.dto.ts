@@ -53,8 +53,11 @@ export interface DistanceDto {
   capacity?: number;
   registeredCount?: number;
   price?: number;
+  basePrice?: number | null;
   currency?: string;
   color?: string;
+  startAt?: string | null;
+  endAt?: string | null;
   startLocation?: NamedGeoPointDto;
   finishLocation?: NamedGeoPointDto;
   checkpoints?: CheckpointDto[] | null;
