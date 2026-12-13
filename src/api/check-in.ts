@@ -63,6 +63,8 @@ export function getEmergencyContact(eventId: string, bibNumber: string, distance
 }
 
 export type CheckInPreview = {
+  groupId?: string | null;
+  isProxy?: boolean;
   registrationId: string;
   eventId: string;
   bibNumber: string;
@@ -133,6 +135,8 @@ export async function getKitPickup(eventId: string): Promise<KitPickupInfo> {
 }
 
 export type CheckInResult = {
+  groupId?: string | null;
+  isProxy?: boolean;
   registrationId: string;
   eventId: string;
   bibNumber: string;
@@ -194,6 +198,8 @@ export async function checkInRegistration(
 }
 
 export type CheckInListItem = {
+  groupId?: string | null;
+  isProxy?: boolean;
   registrationId: string;
   bibNumber: string;
   fullName: string;
@@ -228,11 +234,12 @@ export async function confirmKitCollected(eventId: string, registrationId: strin
 
 /** GET /api/v1/event/check-ins?eventId= */
 export async function listEventCheckIns(
-  eventId: string
+  eventId: string,
+  groupId?: string
 ): Promise<CheckInListItem[]> {
   try {
     const data = await api.get(`${EVENT_API}/check-ins`, {
-      params: { eventId },
+      params: { eventId, ...(groupId ? { groupId } : {}) },
     });
     return Array.isArray(data) ? (data as CheckInListItem[]) : [];
   } catch (e) {

@@ -192,6 +192,8 @@ export function previewOfflineCheckIn(opts: {
     distanceLabel: row.distanceLabel,
     distanceKm: row.distanceKm,
     fromCache: true,
+    groupId: row.groupId,
+    isProxy: row.isProxy,
   };
 }
 
@@ -214,6 +216,8 @@ export function offlineCheckIn(opts: {
       status: row.status,
       checkedInAtUtc: row.checkedInAtUtc || at,
       alreadyCheckedIn: true,
+      groupId: row.groupId,
+      isProxy: row.isProxy,
       distanceLabel: row.distanceLabel,
       distanceKm: row.distanceKm,
     };
@@ -246,6 +250,8 @@ export function offlineCheckIn(opts: {
     status: "pending_sync",
     checkedInAtUtc: at,
     alreadyCheckedIn: false,
+    groupId: row.groupId,
+    isProxy: row.isProxy,
     distanceLabel: row.distanceLabel,
     distanceKm: row.distanceKm,
   };
