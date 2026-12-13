@@ -705,10 +705,6 @@ function DistancesDetail({
           value={(d.capacity ?? 0).toLocaleString("vi-VN")}
         />
         <Row
-          label="Elevation Gain"
-          value={(d.elevationGainM ?? 0).toLocaleString("vi-VN")}
-        />
-        <Row
   label="Giá"
   value={formatMoney(d.basePrice, d.currency || "VND")}
 />
