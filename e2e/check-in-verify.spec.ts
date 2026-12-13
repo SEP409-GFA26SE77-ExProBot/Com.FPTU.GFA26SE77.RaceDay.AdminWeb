@@ -31,8 +31,14 @@ for (const app of [
 ]) {
   test.describe(app.name, () => {
 
-    async function setup(page: Page, options: { checkedIn?: boolean; failPreview?: boolean; outside?: boolean } = {}) {
+    async function setup(page: Page, options: { checkedIn?: boolean; failPreview?: boolean; outside?: boolean; group?: boolean } = {}) {
       const writes: Record<string, unknown>[] = [];
+      const members = [
+        { ...runner, groupId: "group-fixture", fullName: "Nguyễn An" },
+        { ...runner, groupId: "group-fixture", registrationId: "member-b", bibNumber: "90003", fullName: "Trần Bình" },
+        { ...runner, groupId: "group-fixture", registrationId: "member-c", bibNumber: "", fullName: "Thành viên chờ duyệt", status: "pending_approval" },
+        { ...runner, groupId: "group-fixture", registrationId: "member-d", bibNumber: "", fullName: "Thành viên chờ thanh toán", status: "pending_payment" },
+      ].map((member) => ({ ...member, kitCollectedAtUtc: null as string | null }));
       let previews = 0, kits = 0;
       await page.context().addCookies([{ name: app.cookie, value: "isolated-checkin-fixture", url: app.origin!, httpOnly: true }]);
       await page.route("**/api/backend/**", async (route) => {
@@ -42,10 +48,16 @@ for (const app of [
         if (path.endsWith("/iam/me")) body = user;
         else if (path.endsWith("/staff/me")) body = [{ eventId, eventName: "Giải kiểm thử", role: "race-staff", status: "active" }];
         else if (path.endsWith("/kit-pickup")) body = {};
+        else if (path.endsWith("/check-ins") && options.group) {
+          body = new URL(request.url()).searchParams.get("groupId")
+            ? members : members.filter((member) => member.status === "confirmed");
+        }
         else if (path.endsWith("/check-in/preview")) {
           previews++;
           status = options.failPreview ? 400 : 200;
-          body = options.failPreview ? { error: "Không tìm thấy runner." } : { ...runner, checkedIn: !!options.checkedIn };
+          body = options.failPreview ? { error: "Không tìm thấy runner." }
+            : options.group ? members.find((member) => member.bibNumber === request.postDataJSON().bib) ?? members[0]
+            : { ...runner, checkedIn: !!options.checkedIn };
         } else if (path.endsWith("/check-in") && request.method() === "POST") {
           const payload = request.postDataJSON();
           writes.push(payload);
@@ -53,9 +65,19 @@ for (const app of [
           body = status === 400
             ? { code: "KIT_OUTSIDE_WINDOW", error: "Ngoài giờ nhận kit, cần nhập lý do." }
             : { ...runner, checkedInAtUtc: new Date().toISOString(), alreadyCheckedIn: false };
+          if (options.group && status === 200) {
+            const member = members.find((member) => member.bibNumber === payload.bib)!;
+            member.checkedIn = true;
+            body = { ...member, checkedInAtUtc: new Date().toISOString(), alreadyCheckedIn: false };
+          }
         } else if (path.includes("/check-in/") && path.endsWith("/kit")) {
           kits++;
           body = { ...runner, kitCollectedAtUtc: new Date().toISOString() };
+          if (options.group) {
+            const member = members.find((member) => path.includes(`/${member.registrationId}/`))!;
+            member.kitCollectedAtUtc = new Date().toISOString();
+            body = member;
+          }
         }
         await route.fulfill({ status, json: body });
       });
@@ -67,7 +89,7 @@ for (const app of [
         await input.fill(runner.idNumber);
         await page.getByRole("button", { name: "Tra cứu CCCD", exact: true }).click();
       };
-      return { writes, lookup, get previews() { return previews; }, get kits() { return kits; } };
+      return { writes, lookup, members, get previews() { return previews; }, get kits() { return kits; } };
     }
 
     test("preview is read-only, cancellable and responsive; Verify commits once", async ({ page }) => {
@@ -115,6 +137,50 @@ for (const app of [
       expect(state.writes).toHaveLength(0);
       await preview.getByRole("button", { name: "Đóng", exact: true }).click();
       await expect(preview).toHaveCount(0);
+    });
+
+    test("group members are read-only until individually verified, then collect kit separately", async ({ page }) => {
+      const state = await setup(page, { group: true });
+      await expect(page.getByText("Người khác nhận hộ", { exact: true })).toHaveCount(0);
+      await state.lookup();
+      const preview = page.getByRole("region", { name: "Xác minh thông tin runner" });
+      await expect(preview).toContainText("Nguyễn An");
+      await preview.getByRole("button", { name: "Xem thành viên" }).click();
+      const group = page.getByRole("dialog", { name: "Thành viên vé nhóm" });
+      await expect(group).toContainText("4 thành viên");
+      const member = (name: string) => group.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+      await expect(member("Thành viên chờ duyệt")).toContainText("Chờ duyệt");
+      await expect(member("Thành viên chờ duyệt").getByRole("button")).toHaveCount(0);
+      await expect(member("Thành viên chờ thanh toán").getByRole("button")).toHaveCount(0);
+      await expect(group.getByRole("button", { name: "Xác nhận đã nhận kit" })).toHaveCount(0);
+      expect(state.writes).toHaveLength(0);
+      for (const width of [375, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(group).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: `test-results/check-in-group-${width}.png`, fullPage: true });
+      }
+      await member("Trần Bình").getByRole("button", { name: "Kiểm tra người này" }).click();
+      await expect(group).toHaveCount(0);
+      await expect(preview).toContainText("Trần Bình");
+      expect(state.writes).toHaveLength(0);
+      await preview.getByRole("button", { name: "Verify check-in" }).click();
+      await expect(preview).toHaveCount(0);
+      expect(state.writes).toHaveLength(1);
+      expect(state.writes[0].bib).toBe("90003");
+      expect(state.writes[0]).not.toHaveProperty("proxyName");
+      expect(state.kits).toBe(0);
+      expect(state.members[0].checkedIn).toBe(false);
+      expect(state.members[2].checkedIn).toBe(false);
+      await page.getByRole("button", { name: "Xem thành viên" }).first().click();
+      await expect(member("Trần Bình")).toContainText("Đã check-in · Chưa nhận kit");
+      await expect(member("Nguyễn An").getByRole("button", { name: "Xác nhận đã nhận kit" })).toHaveCount(0);
+      await member("Trần Bình").getByRole("button", { name: "Xác nhận đã nhận kit" }).click();
+      await expect(member("Trần Bình")).toContainText("Đã nhận kit");
+      expect(state.kits).toBe(1);
+      expect(state.members[0].kitCollectedAtUtc).toBeNull();
+      expect(state.members[1].kitCollectedAtUtc).not.toBeNull();
+      await page.screenshot({ path: "test-results/check-in-group-kit.png", fullPage: true });
     });
 
     test("failed lookup never commits or opens Verify", async ({ page }) => {

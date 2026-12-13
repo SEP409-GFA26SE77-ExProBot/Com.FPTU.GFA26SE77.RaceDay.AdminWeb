@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import ManualRecordPanel from "./ManualRecordPanel";
+import CheckInGroupDialog, { CheckInTicketType } from "./CheckInGroupDialog";
 import {
   CheckInError,
   KIT_OUTSIDE_WINDOW,
@@ -79,9 +80,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   /** registrationId đang gửi «Xác nhận đã nhận kit». */
   const [kitBusy, setKitBusy] = useState<string | null>(null);
   const [kit, setKit] = useState<KitPickupInfo | null>(null);
-  const [proxyOn, setProxyOn] = useState(false);
-  const [proxyName, setProxyName] = useState("");
-  const [proxyId, setProxyId] = useState("");
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   /** Lượt quét bị chặn vì ngoài giờ nhận kit: chờ staff nhập lý do rồi gửi lại. */
   const [outside, setOutside] = useState<{ payload: CheckInPayload; message: string } | null>(null);
   const [outsideReason, setOutsideReason] = useState("");
@@ -129,6 +128,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   );
 
   const loadAssignment = useCallback(async () => {
+    setSelectedGroupId(null);
     setPreview(null);
     pendingRef.current = false;
     setLast(null);
@@ -270,15 +270,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
         setError("Check-in bằng CCCD cần kết nối mạng. Khi mất mạng, hãy quét QR.");
         return;
       }
-      const proxy = proxyOn ? { name: proxyName.trim(), id: proxyId.trim() } : null;
-      if (proxy && (!proxy.name || !proxy.id)) {
-        setError("Nhận hộ: nhập đủ họ tên và số CCCD của người nhận.");
-        return;
-      }
-      if (proxy && !navigator.onLine) {
-        setError("Nhận hộ cần kết nối mạng để ghi CCCD người nhận.");
-        return;
-      }
       cooldownRef.current = true;
       requestBusyRef.current = true;
       setBusy(true);
@@ -293,7 +284,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               : previewOfflineCheckIn(request);
           } catch (e) {
             if (!isProbablyOffline(e)) throw e;
-            if (payload.idNumber || proxy) throw new Error("Tra cứu CCCD / nhận hộ cần kết nối mạng.");
+            if (payload.idNumber) throw new Error("Tra cứu CCCD cần kết nối mạng.");
             data = previewOfflineCheckIn(request);
             setOnline(false);
           }
@@ -321,8 +312,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             bib: payload.bib,
             qrPayload: payload.qrPayload,
             idNumber: payload.idNumber,
-            proxyName: proxy?.name,
-            proxyIdNumber: proxy?.id,
             outsideWindowReason: payload.outsideWindowReason,
           });
           setLast(result);
@@ -330,11 +319,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
           pendingRef.current = false;
           setOutside(null);
           setOutsideReason("");
-          if (proxy) {
-            setProxyOn(false);
-            setProxyName("");
-            setProxyId("");
-          }
           await loadList(eventId);
         } catch (e) {
           if (e instanceof CheckInError && e.code === KIT_OUTSIDE_WINDOW) {
@@ -342,9 +326,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             setOutside({ payload, message: e.message });
             return;
           }
-          if ((payload.idNumber || proxy) && isProbablyOffline(e)) {
+          if (payload.idNumber && isProbablyOffline(e)) {
             setOnline(false);
-            throw new Error("Check-in bằng CCCD / nhận hộ cần kết nối mạng.");
+            throw new Error("Check-in bằng CCCD cần kết nối mạng.");
           }
           if (isProbablyOffline(e)) {
             const result = offlineCheckIn({
@@ -376,11 +360,12 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
         }, 1600);
       }
     },
-    [eventId, loading, busy, loadList, applyList, preview, proxyOn, proxyName, proxyId]
+    [eventId, loading, busy, loadList, applyList, preview]
   );
 
   const onScan = useCallback(
     (detected: { rawValue?: string }[]) => {
+      if (selectedGroupId) return;
       const raw = detected?.[0]?.rawValue?.trim();
       if (!raw) return;
       if (raw === "[object Object]") {
@@ -391,7 +376,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       }
       void submit({ qrPayload: raw });
     },
-    [submit]
+    [submit, selectedGroupId]
   );
 
   /** Bước 2 sau check-in: staff xác nhận đã trao kit (ghi riêng, cần mạng). */
@@ -416,6 +401,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             x.registrationId === registrationId ? { ...x, kitCollectedAtUtc: res.kitCollectedAtUtc } : x
           )
         );
+        return res;
       } catch (e) {
         setError(getApiErrorMessage(e, "Không xác nhận được nhận kit."));
       } finally {
@@ -551,7 +537,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     container: { width: "100%", height: "100%" },
                     video: { objectFit: "cover" },
                   }}
-                  paused={busy || !!preview || !!outside || !eventId}
+                  paused={busy || !!preview || !!outside || !!selectedGroupId || !eventId}
                 />
               ) : (
                 <div className="flex h-full items-center justify-center px-6 text-center text-sm text-white/60">
@@ -564,42 +550,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               <Keyboard className="h-3.5 w-3.5 shrink-0" aria-hidden />
               VĐV không có QR? Tra bằng CCCD ở tab «Ghi thủ công».
             </p>
-
-            <div className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-              <label className="flex items-center gap-2 font-semibold text-slate-800">
-                <input
-                  type="checkbox"
-                  checked={proxyOn}
-                  onChange={(e) => setProxyOn(e.target.checked)}
-                  disabled={busy || !!preview || !!outside || !eventId}
-                  className="h-4 w-4 accent-orange-500"
-                />
-                Người khác nhận hộ
-              </label>
-              {proxyOn ? (
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  <input
-                    value={proxyName}
-                    onChange={(e) => setProxyName(e.target.value.slice(0, 150))}
-                    autoComplete="off"
-                    aria-label="Họ tên người nhận hộ"
-                    placeholder="Họ tên người nhận hộ"
-                    className="h-9 rounded-lg border border-slate-200 px-2.5 text-sm"
-                    disabled={busy || !!preview}
-                  />
-                  <input
-                    value={proxyId}
-                    onChange={(e) => setProxyId(e.target.value.slice(0, 40))}
-                    autoComplete="off"
-                    inputMode="text"
-                    aria-label="Số CCCD người nhận hộ"
-                    placeholder="Số CCCD người nhận hộ"
-                    className="h-9 rounded-lg border border-slate-200 px-2.5 text-sm"
-                    disabled={busy || !!preview}
-                  />
-                </div>
-              ) : null}
-            </div>
 
             {error ? (
               <div className="flex shrink-0 items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-800">
@@ -680,6 +630,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     </div>
                   ))}
                 </dl>
+                <CheckInTicketType ticket={preview.data} onOpenGroup={setSelectedGroupId} disabled={busy || !!kitBusy || !!outside} />
                 {preview.data.fromCache ? (
                   <p className="text-xs text-muted-foreground">Thông tin từ bộ nhớ máy. Chỉ lưu check-in chờ đồng bộ sau khi Verify.</p>
                 ) : null}
@@ -738,6 +689,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                       {shirtLine(last) ? ` · ${shirtLine(last)}` : ""}
                     </p>
                   ) : null}
+                  <CheckInTicketType ticket={last} onOpenGroup={setSelectedGroupId} disabled={busy || !!kitBusy || !!outside} />
                   {last.proxyName ? (
                     <p className="text-[11px] text-slate-700">
                       Nhận hộ: {last.proxyName}
@@ -760,7 +712,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     <button
                       type="button"
                       onClick={() => void confirmKit(last.registrationId)}
-                      disabled={kitBusy === last.registrationId}
+                      disabled={!!kitBusy}
                       className="mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
                       {kitBusy === last.registrationId ? (
@@ -868,6 +820,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                             <p className="truncate text-[11px] text-slate-500">
                               {r.distanceLabel || "—"}
                             </p>
+                            <CheckInTicketType ticket={r} onOpenGroup={setSelectedGroupId} disabled={busy || !!kitBusy || !!outside} />
                           </div>
                           <div className="shrink-0 text-right">
                             <span
@@ -902,7 +855,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                                 <button
                                   type="button"
                                   onClick={() => void confirmKit(r.registrationId)}
-                                  disabled={kitBusy === r.registrationId}
+                                  disabled={!!kitBusy}
                                   className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                                 >
                                   {kitBusy === r.registrationId ? (
@@ -925,6 +878,16 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
           </section>
         </div>
       </div>
+      {selectedGroupId && eventId ? (
+        <CheckInGroupDialog key={`${eventId}:${selectedGroupId}`} eventId={eventId} groupId={selectedGroupId}
+          onClose={() => setSelectedGroupId(null)} kitBusy={kitBusy} onConfirmKit={confirmKit}
+          onSelect={(member) => {
+            if (requestBusyRef.current || kitBusy) return;
+            cancelPreview();
+            setSelectedGroupId(null);
+            void submit({ bib: member.bibNumber });
+          }} />
+      ) : null}
     </RouteTab>
   );
 }

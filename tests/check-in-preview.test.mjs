@@ -49,7 +49,7 @@ test("offline preview never writes; only Verify queues and marks check-in", () =
   const offline = load("src/lib/check-in-offline.ts", {}, { localStorage, window: {}, navigator: { onLine: false } });
   offline.cacheCheckInList("race", [{
     registrationId: "runner", bibNumber: "90002", fullName: "Nguyễn An",
-    status: "confirmed", checkedIn: false, distanceLabel: "5KM",
+    status: "confirmed", checkedIn: false, distanceLabel: "5KM", groupId: "group", isProxy: true,
   }]);
   const before = JSON.stringify([...values]);
   const preview = offline.previewOfflineCheckIn({ eventId: "race", bib: "90002" });
@@ -57,12 +57,16 @@ test("offline preview never writes; only Verify queues and marks check-in", () =
   assert.equal(preview.checkedInAtUtc, undefined);
   assert.equal(preview.idNumber, null);
   assert.equal(preview.fromCache, true);
+  assert.equal(preview.groupId, "group");
+  assert.equal(preview.isProxy, true);
   assert.equal(JSON.stringify([...values]), before);
   assert.equal(offline.readQueue("race").length, 0);
   // Discarding preview is equivalent to cancel: cached roster is unchanged.
   assert.equal(offline.readCachedCheckInList("race")[0].checkedIn, false);
   const result = offline.offlineCheckIn({ eventId: "race", bib: preview.bibNumber });
   assert.equal(result.status, "pending_sync");
+  assert.equal(result.groupId, "group");
+  assert.equal(result.isProxy, true);
   assert.equal(offline.readQueue("race").length, 1);
   assert.equal(offline.readCachedCheckInList("race")[0].checkedIn, true);
   assert.equal(offline.previewOfflineCheckIn({ eventId: "race", bib: "90002" }).checkedIn, true);
