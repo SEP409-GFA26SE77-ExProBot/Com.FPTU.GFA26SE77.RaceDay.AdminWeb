@@ -17,7 +17,8 @@ export type SetupCheckId =
   | "distances"
   | "pricing"
   | "docs"
-  | "map";
+  | "map"
+  | "staff";
 
 export type SetupCheckItem = {
   id: SetupCheckId;
@@ -32,6 +33,15 @@ export type ChecklistMapHint = {
   mapOk?: boolean;
   /** VD: "1/3 cự ly có cung đường" */
   mapSummary?: string;
+  /** Cảnh báo thiếu map hoặc thiếu checkpoint trung gian */
+  checkpointWarnings?: string[];
+};
+
+export type ChecklistStaffHint = {
+  staffLoaded?: boolean;
+  staffError?: string;
+  raceStaffCount?: number;
+  photographerCount?: number;
 };
 
 function hasPricing(event: RaceEventDto): boolean {
@@ -95,7 +105,8 @@ export function requiredDocsOk(event: RaceEventDto): boolean {
 
 export function buildOrganizerSetupChecklist(
   event: RaceEventDto,
-  hint?: ChecklistMapHint
+  hint?: ChecklistMapHint,
+  staffHint?: ChecklistStaffHint
 ): SetupCheckItem[] {
   const distances = event.distances || [];
   const docs = event.documents || [];
@@ -119,8 +130,25 @@ export function buildOrganizerSetupChecklist(
   const hasRegWindow = Boolean(
     event.registrationOpensAtUtc || event.registrationClosesAtUtc
   );
+  const raceStaffCount = staffHint?.raceStaffCount ?? 0;
+  const photographerCount = staffHint?.photographerCount ?? 0;
+  const staffOk =
+    Boolean(staffHint?.staffLoaded) &&
+    !staffHint?.staffError &&
+    raceStaffCount >= 1 &&
+    photographerCount >= 1;
+  const missingStaff: string[] = [];
+  if (raceStaffCount < 1) missingStaff.push("Race Staff");
+  if (photographerCount < 1) missingStaff.push("Photographer");
+  const staffSummary = !staffHint?.staffLoaded
+    ? "Đang kiểm tra nhân sự…"
+    : staffHint.staffError
+      ? staffHint.staffError
+      : staffOk
+        ? `Race Staff: ${raceStaffCount} · Photographer: ${photographerCount}`
+        : `Thiếu ${missingStaff.join(" và ")} (hiện có ${raceStaffCount} Race Staff, ${photographerCount} Photographer)`;
 
-  return [
+  const items: SetupCheckItem[] = [
     {
       id: "basic",
       label: "Thông tin cơ bản",
@@ -191,6 +219,18 @@ export function buildOrganizerSetupChecklist(
         : "Chưa thiết lập cung đường",
     },
   ];
+
+  if (staffHint !== undefined) {
+    items.push({
+      id: "staff",
+      label: "Nhân sự (Race Staff & Photographer)",
+      required: true,
+      ok: staffOk,
+      summary: staffSummary,
+    });
+  }
+
+  return items;
 }
 
 export function checklistReady(items: SetupCheckItem[]): boolean {

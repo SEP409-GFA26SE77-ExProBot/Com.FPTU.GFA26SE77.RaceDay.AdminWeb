@@ -1,4 +1,5 @@
 import type {
+  CheckInPreview,
   CheckInListItem,
   CheckInResult,
   StaffAssignmentDto,
@@ -151,13 +152,13 @@ export function extractBibAndEventFromQr(raw: string): {
 }
 
 /**
- * Check-in local khi mất mạng — cần đã cache list confirmed trước đó.
+ * Preview chỉ đọc khi mất mạng — cần đã cache list confirmed trước đó.
  */
-export function offlineCheckIn(opts: {
+export function previewOfflineCheckIn(opts: {
   eventId: string;
   bib?: string;
   qrPayload?: string;
-}): CheckInResult {
+}): CheckInPreview {
   const { eventId } = opts;
   let bib = opts.bib?.trim() || "";
   if (!bib && opts.qrPayload) {
@@ -179,6 +180,32 @@ export function offlineCheckIn(opts: {
     );
   }
 
+  return {
+    registrationId: row.registrationId,
+    eventId,
+    bibNumber: row.bibNumber,
+    fullName: row.fullName,
+    idNumber: null,
+    status: row.status,
+    checkedIn: row.checkedIn,
+    checkedInAtUtc: row.checkedInAtUtc,
+    distanceLabel: row.distanceLabel,
+    distanceKm: row.distanceKm,
+    fromCache: true,
+    groupId: row.groupId,
+    isProxy: row.isProxy,
+  };
+}
+
+/** Chỉ ghi cache / đưa vào hàng đợi sau khi staff đã Verify. */
+export function offlineCheckIn(opts: {
+  eventId: string;
+  bib?: string;
+  qrPayload?: string;
+}): CheckInResult {
+  const row = previewOfflineCheckIn(opts);
+  const { eventId } = opts;
+  const list = mergeListWithPending(readCachedCheckInList(eventId), eventId);
   const at = new Date().toISOString();
   if (row.checkedIn) {
     return {
@@ -189,6 +216,8 @@ export function offlineCheckIn(opts: {
       status: row.status,
       checkedInAtUtc: row.checkedInAtUtc || at,
       alreadyCheckedIn: true,
+      groupId: row.groupId,
+      isProxy: row.isProxy,
       distanceLabel: row.distanceLabel,
       distanceKm: row.distanceKm,
     };
@@ -221,6 +250,8 @@ export function offlineCheckIn(opts: {
     status: "pending_sync",
     checkedInAtUtc: at,
     alreadyCheckedIn: false,
+    groupId: row.groupId,
+    isProxy: row.isProxy,
     distanceLabel: row.distanceLabel,
     distanceKm: row.distanceKm,
   };

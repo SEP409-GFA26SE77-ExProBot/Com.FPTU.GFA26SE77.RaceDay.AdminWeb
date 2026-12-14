@@ -82,6 +82,8 @@ function renderNavIcon(id: string, color: string, isActive: boolean) {
   switch (id) {
     case "scanner":
       return <QrCode {...iconProps} />;
+    case "athletes":
+      return <UsersRound {...iconProps} />;
     case "manual":
       return <PenTool {...iconProps} />;
     case "issues":

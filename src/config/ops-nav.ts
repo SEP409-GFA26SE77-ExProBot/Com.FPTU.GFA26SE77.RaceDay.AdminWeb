@@ -118,6 +118,12 @@ const CHECK_IN_NAV: OpsRoleNav = {
           href: "/scanner",
           icon: Radio,
         },
+        {
+          id: "athletes",
+          label: "Danh sách VĐV",
+          href: "/athletes",
+          icon: UsersRound,
+        },
         // {
         //   id: "issues",
         //   label: "Sự cố tại chỗ",

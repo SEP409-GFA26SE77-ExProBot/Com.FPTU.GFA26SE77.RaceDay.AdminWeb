@@ -297,11 +297,12 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
 }
 
 function checkpointColor(type: string) {
-  if (type === "start") return "#10B981";
-  if (type === "finish" || type === "medical") return "#EF4444";
-  if (type === "water") return "#3B82F6";
-  if (type === "aid") return "#A16207";
-  return "#F59E0B";
+  if (type === "start") return "#0f766e";
+  if (type === "finish") return "#dc2626";
+  if (type === "medical") return "#e11d48";
+  if (type === "water") return "#0284c7";
+  if (type === "aid") return "#7c3aed";
+  return "#2563eb";
 }
 
 function InfoCell({ value, label, color }: { value: string; label: string; color: string }) {

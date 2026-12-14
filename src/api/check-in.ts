@@ -3,6 +3,97 @@ import { getApiErrorMessage } from "@/lib/error";
 
 const EVENT_API = "api/v1/event";
 
+export type StaffRegistration = {
+  id: string;
+  distanceId: string;
+  fullName: string;
+  bibNumber: string | null;
+  distanceLabel: string | null;
+  status: string;
+  raceStatus: string;
+  checkedInAtUtc: string | null;
+  kitCollectedAtUtc: string | null;
+  startedAtUtc: string | null;
+  finishedAtUtc: string | null;
+  phone: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  bloodType: string | null;
+  medicalCodes: string[] | null;
+  shirtType: string | null;
+  shirtSize: string | null;
+  shirtColor: string | null;
+};
+
+export function listEventRegistrations(eventId: string) {
+  return api.get<StaffRegistration[], StaffRegistration[]>(
+    `${EVENT_API}/organizer/${encodeURIComponent(eventId)}/registrations`
+  );
+}
+
+export type EmergencyContact = Omit<StaffRegistration,
+  "id" | "fullName" | "distanceLabel" | "kitCollectedAtUtc" | "startedAtUtc" | "bibNumber"
+  | "heightCm" | "weightKg"
+> & {
+  registrationId: string;
+  eventId: string;
+  bibNumber: string;
+  runnerName: string;
+  distanceName: string;
+  distanceKm: number;
+  email: string;
+  idNumber: string | null;
+  healthCertFileName: string | null;
+  healthCertUrl: string | null;
+  isProxy: boolean;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  emergencyContactRelationship: string | null;
+  waiverAccepted: boolean;
+  waiverAcceptedAtUtc: string | null;
+};
+
+export function getEmergencyContact(eventId: string, bibNumber: string, distanceId?: string) {
+  return api.get<EmergencyContact, EmergencyContact>(
+    `${EVENT_API}/staff/events/${encodeURIComponent(eventId)}/emergency-contact`,
+    { params: { bibNumber, distanceId } }
+  );
+}
+
+export type CheckInPreview = {
+  groupId?: string | null;
+  isProxy?: boolean;
+  registrationId: string;
+  eventId: string;
+  bibNumber: string;
+  fullName: string;
+  idNumber?: string | null;
+  status: string;
+  checkedIn: boolean;
+  checkedInAtUtc?: string | null;
+  distanceLabel?: string | null;
+  distanceKm?: number | null;
+  shirtType?: string | null;
+  shirtSize?: string | null;
+  shirtColor?: string | null;
+  fromCache?: boolean;
+};
+
+/** Tra cứu chỉ đọc; chỉ POST /check-in sau khi staff bấm Verify. */
+export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPreview> {
+  try {
+    return (await api.post(`${EVENT_API}/check-in/preview`, body)) as CheckInPreview;
+  } catch (e) {
+    const source = e as { response?: unknown; code?: string };
+    throw Object.assign(new Error(getApiErrorMessage(e, "Không tra được thông tin runner.")), {
+      response: source?.response,
+      code: source?.code,
+    });
+  }
+}
+
 export type CheckInRequest = {
   eventId: string;
   bib?: string;
@@ -44,6 +135,8 @@ export async function getKitPickup(eventId: string): Promise<KitPickupInfo> {
 }
 
 export type CheckInResult = {
+  groupId?: string | null;
+  isProxy?: boolean;
   registrationId: string;
   eventId: string;
   bibNumber: string;
@@ -105,6 +198,8 @@ export async function checkInRegistration(
 }
 
 export type CheckInListItem = {
+  groupId?: string | null;
+  isProxy?: boolean;
   registrationId: string;
   bibNumber: string;
   fullName: string;
@@ -139,11 +234,12 @@ export async function confirmKitCollected(eventId: string, registrationId: strin
 
 /** GET /api/v1/event/check-ins?eventId= */
 export async function listEventCheckIns(
-  eventId: string
+  eventId: string,
+  groupId?: string
 ): Promise<CheckInListItem[]> {
   try {
     const data = await api.get(`${EVENT_API}/check-ins`, {
-      params: { eventId },
+      params: { eventId, ...(groupId ? { groupId } : {}) },
     });
     return Array.isArray(data) ? (data as CheckInListItem[]) : [];
   } catch (e) {

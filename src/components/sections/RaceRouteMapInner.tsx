@@ -30,9 +30,9 @@ function createStartIcon(): L.DivIcon {
     html: `
       <div style="
         width:36px;height:36px;border-radius:50%;
-        background:#10B981;
+        background:#0f766e;
         border:3px solid #fff;
-        box-shadow:0 2px 12px rgba(16,185,129,0.55);
+        box-shadow:0 2px 12px rgba(15,118,110,0.55);
         display:flex;align-items:center;justify-content:center;
         color:#fff;font-weight:800;font-size:13px;font-family:system-ui,sans-serif;
       ">S</div>
@@ -48,9 +48,9 @@ function createFinishIcon(): L.DivIcon {
     html: `
       <div style="
         width:36px;height:36px;border-radius:50%;
-        background:#EF4444;
+        background:#dc2626;
         border:3px solid #fff;
-        box-shadow:0 2px 12px rgba(239,68,68,0.55);
+        box-shadow:0 2px 12px rgba(220,38,38,0.55);
         display:flex;align-items:center;justify-content:center;
         color:#fff;font-weight:800;font-size:13px;font-family:system-ui,sans-serif;
       ">F</div>
@@ -58,13 +58,13 @@ function createFinishIcon(): L.DivIcon {
   });
 }
 
-/** Khớp palette organizer: CP cam, tiếp tế nâu, start/finish riêng. */
+/** Khớp palette organizer: start xanh ngọc, finish đỏ, CP xanh dương, tiếp tế tím. */
 const CP_TYPE_COLORS: Record<string, string> = {
-  WATER: "#3B82F6",
-  MEDICAL: "#EF4444",
-  TIMING: "#c2410c",
-  CHECKPOINT: "#c2410c",
-  AID: "#a16207",
+  WATER: "#0284c7",
+  MEDICAL: "#e11d48",
+  TIMING: "#2563eb",
+  CHECKPOINT: "#2563eb",
+  AID: "#7c3aed",
 };
 
 function createCheckpointIcon(index: number, type?: string): L.DivIcon {
