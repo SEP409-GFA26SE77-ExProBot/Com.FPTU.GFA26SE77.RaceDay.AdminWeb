@@ -54,7 +54,7 @@ export interface ManagerSystemErrorRefundDto {
   bibNumber?: string | null;
   reasonText?: string | null;
   evidenceUrls?: string[] | null;
-  claimCategory?: "system_error" | "late_payment" | "organizer_rejected" | string;
+  claimCategory?: "system_error" | "late_payment" | "organizer_rejected" | "event_cancelled" | string;
   bankAccount?: AdminBankAccountDto | null;
   receiptUrl?: string | null;
   approvedAt?: string | null;

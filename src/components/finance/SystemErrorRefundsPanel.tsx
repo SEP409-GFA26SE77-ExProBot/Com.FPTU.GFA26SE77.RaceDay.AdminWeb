@@ -35,7 +35,7 @@ const PAGE_SIZE = 10;
 const MIN_REJECT_LEN = 10;
 
 type DetailMode = "view" | "reject" | "approve" | "transfer";
-type CategoryFilter = "all" | "late_payment" | "system_error";
+type CategoryFilter = "all" | "late_payment" | "system_error" | "event_cancelled";
 
 function money(n: number) {
   return (n || 0).toLocaleString("vi-VN") + " ₫";
@@ -91,6 +91,7 @@ function claimReason(row: ManagerSystemErrorRefundDto) {
 
 function claimCategoryBadge(category?: string) {
   if (category === "organizer_rejected") return <Badge variant="secondary">BTC từ chối hồ sơ</Badge>;
+  if (category === "event_cancelled") return <Badge variant="destructive">BTC huỷ giải</Badge>;
   if (category === "late_payment") {
     return <Badge variant="pending">Thanh toán muộn</Badge>;
   }
@@ -185,11 +186,13 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
   const categoryCounts = useMemo(() => {
     let late = 0;
     let systemError = 0;
+    let eventCancelled = 0;
     for (const row of list) {
       if (row.claimCategory === "late_payment") late += 1;
       else if (row.claimCategory === "system_error") systemError += 1;
+      else if (row.claimCategory === "event_cancelled") eventCancelled += 1;
     }
-    return { all: list.length, late, systemError };
+    return { all: list.length, late, systemError, eventCancelled };
   }, [list]);
 
   const filteredList = useMemo(() => {
@@ -199,6 +202,9 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
         return false;
       }
       if (categoryFilter === "system_error" && row.claimCategory !== "system_error") {
+        return false;
+      }
+      if (categoryFilter === "event_cancelled" && row.claimCategory !== "event_cancelled") {
         return false;
       }
       if (!q) return true;
@@ -363,6 +369,18 @@ export default function SystemErrorRefundsPanel({ tabId = "refund-claims" }: Pro
             }}
           >
             Lỗi hệ thống ({categoryCounts.systemError})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={categoryFilter === "event_cancelled" ? "default" : "outline"}
+            aria-pressed={categoryFilter === "event_cancelled"}
+            onClick={() => {
+              setCategoryFilter("event_cancelled");
+              setPage(1);
+            }}
+          >
+            BTC huỷ giải ({categoryCounts.eventCancelled})
           </Button>
         </div>
         <div className="flex flex-1 items-center justify-end gap-2 sm:flex-initial">
