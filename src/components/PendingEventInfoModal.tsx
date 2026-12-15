@@ -546,16 +546,6 @@ export function PendingEventInfoModal({
                   </div>
                 ))}
               </div>
-              {(event.organizer as any).legalEntity && (
-                <div className="text-[11px] text-foreground/80 border-t border-border pt-2 font-medium">
-                  Registered Legal Entity: <span className="text-foreground font-bold">{(event.organizer as any).legalEntity}</span>
-                  {(event.organizer as any).website && (
-                    <> · <a href={(event.organizer as any).website} target="_blank" rel="noopener noreferrer" className="text-foreground font-semibold hover:underline inline-flex items-center gap-1">
-                      <Globe className="h-3 w-3" />{(event.organizer as any).website}
-                    </a></>
-                  )}
-                </div>
-              )}
             </div>
           )}
 
