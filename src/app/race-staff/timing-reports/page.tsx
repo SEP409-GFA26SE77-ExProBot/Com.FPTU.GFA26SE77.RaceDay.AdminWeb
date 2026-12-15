@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw, Send } from "lucide-react";
-import { listMyStaffAssignments, type StaffAssignmentDto } from "@/api/check-in";
 import { getCoordinatorMapEvent } from "@/api/coordinator-map";
 import { createTimingReport, listMyTimingReports, type TimingReport } from "@/api/timing-reports";
 import { Badge, Button, Card, SectionHeader } from "@/components/ui";
 import { RouteTab } from "@/context/ActiveTabContext";
+import { useStaffEvent } from "@/context/StaffEventContext";
 import { getApiErrorMessage } from "@/lib/error";
-import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
 import { toastSuccess } from "@/lib/toast";
 
 const C = "#0ea5e9";
@@ -32,8 +31,8 @@ function formatDateTime(iso?: string | null) {
 }
 
 export default function RaceStaffTimingReportsPage() {
-  const [assignments, setAssignments] = useState<StaffAssignmentDto[]>([]);
-  const [eventId, setEventId] = useState("");
+  // Giải đang làm việc: chọn ở thanh trên, dùng chung mọi trang.
+  const { assignments, eventId, select: setEventId, loading: assignmentsLoading, error: assignmentsError } = useStaffEvent();
   const [distances, setDistances] = useState<DistanceOption[]>([]);
   const [distanceId, setDistanceId] = useState("");
   const [bib, setBib] = useState("");
@@ -45,26 +44,6 @@ export default function RaceStaffTimingReportsPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void listMyStaffAssignments()
-      .then((rows) => {
-        if (!active) return;
-        const usable = rows.filter(isActiveRaceStaffAssignment);
-        setAssignments(usable);
-        setEventId(usable[0]?.eventId ?? "");
-        if (usable.length === 0) setLoading(false);
-      })
-      .catch((e) => {
-        if (!active) return;
-        setError(e instanceof Error ? e.message : String(e));
-        setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const loadReports = useCallback(async (id: string) => {
     setLoading(true);
@@ -144,7 +123,13 @@ export default function RaceStaffTimingReportsPage() {
           </div>
         ) : null}
 
-        {!loading && assignments.length === 0 && !error ? (
+        {assignmentsError ? (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {assignmentsError}
+          </div>
+        ) : null}
+
+        {!assignmentsLoading && assignments.length === 0 && !assignmentsError ? (
           <Card className="p-4 text-sm text-muted-foreground">Bạn chưa được phân công Race-staff ở giải nào đang hoạt động.</Card>
         ) : (
           <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
