@@ -743,8 +743,6 @@ function OrganizerDetail({ event }: { event: RaceEventDto }) {
       <Row label="Tên BTC" value={o?.name} />
       <Row label="Email" value={o?.email} />
       <Row label="SĐT" value={o?.phone} />
-      <Row label="Pháp nhân" value={o?.legalEntity} />
-      <Row label="Website" value={o?.website} />
     </dl>
   );
 }

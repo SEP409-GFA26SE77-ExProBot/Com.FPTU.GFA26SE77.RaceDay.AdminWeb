@@ -502,7 +502,7 @@ function Profile({ eventId, runner, emergency, close }: {
           "Xuất phát": time(runner.startedAtUtc), "Về đích": time(profile.finishedAtUtc),
         }} />
         <Details title="Áo thi đấu" fields={{
-          "Cỡ áo": profile.shirtSize, "Loại áo": profile.shirtType, "Màu áo": profile.shirtColor,
+          "Cỡ áo": profile.shirtSize,
         }} />
         {data && <Details title="Đăng ký và cam kết" fields={{
           "Cam kết miễn trừ trách nhiệm": data.waiverAccepted ? "Đã đồng ý" : "Chưa đồng ý",
