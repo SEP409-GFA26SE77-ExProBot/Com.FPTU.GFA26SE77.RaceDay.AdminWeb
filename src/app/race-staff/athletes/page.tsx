@@ -7,9 +7,10 @@ import {
   RefreshCw, Search, Users, X,
 } from "lucide-react";
 import {
-  getEmergencyContact, listEventRegistrations, listMyStaffAssignments,
+  getEmergencyContact, listEventRegistrations,
   type StaffRegistration, type EmergencyContact, type StaffAssignmentDto,
 } from "@/api/check-in";
+import { useStaffEvent } from "@/context/StaffEventContext";
 import { SectionHeader } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { mediaOpenUrl } from "@/lib/media-url";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { getApiErrorMessage } from "@/lib/error";
-import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
+import { staffEventDateLabel } from "@/lib/staff-assignment";
 import { cn } from "@/lib/utils";
 
 const select = "h-10 min-w-0 rounded-md border border-input bg-background px-3 text-sm";
@@ -30,30 +31,13 @@ function formatDate(value?: string | null) {
 }
 
 function eventLabel(event: StaffAssignmentDto) {
-  return [event.eventName, formatDate(event.eventDate)].filter(Boolean).join(" · ");
+  return [event.eventName, staffEventDateLabel(event)].filter(Boolean).join(" · ");
 }
 
 export default function AthletesPage() {
-  const [events, setEvents] = useState<StaffAssignmentDto[]>([]);
-  const [eventId, setEventId] = useState("");
-  const [revision, setRevision] = useState(0);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    listMyStaffAssignments().then((items) => {
-      if (!active) return;
-      const available = items.filter(isActiveRaceStaffAssignment);
-      setEvents(available);
-      setEventId(available[0]?.eventId ?? "");
-      if (!available.length) setError("Bạn chưa được phân công giải nào.");
-    }).catch((e) => {
-      if (active) setError(getApiErrorMessage(e, "Không tải được phân công."));
-    });
-    return () => { active = false; };
-  }, [revision]);
-
-  const current = events.find((item) => item.eventId === eventId);
+  // Giải đang làm việc: chọn ở thanh trên, dùng chung mọi trang.
+  const { assignments: events, selected: current, eventId, select: setEventId, loading, error: loadError, reload } = useStaffEvent();
+  const error = loadError ?? (!loading && events.length === 0 ? "Bạn chưa được phân công giải nào." : "");
   const stations = current?.stations?.map((s) => s.stationLabel).filter(Boolean).join(", ")
     || current?.stationLabel;
 
@@ -66,7 +50,7 @@ export default function AthletesPage() {
           <div role="alert" className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-10 text-center text-sm">
             <AlertTriangle className="size-6 text-amber-500" aria-hidden="true" />
             <p>{error}</p>
-            <Button variant="outline" size="sm" onClick={() => { setError(""); setRevision(revision + 1); }}>
+            <Button variant="outline" size="sm" onClick={reload}>
               <RefreshCw aria-hidden="true" />Thử lại
             </Button>
           </div>
