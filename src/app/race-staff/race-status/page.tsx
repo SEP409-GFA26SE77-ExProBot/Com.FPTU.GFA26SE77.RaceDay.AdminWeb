@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw, Search, Send } from "lucide-react";
-import { listMyStaffAssignments, type StaffAssignmentDto } from "@/api/check-in";
 import {
   listRaceStatusEntries,
   lookupRaceStatusRunner,
@@ -13,8 +12,8 @@ import {
 } from "@/api/race-status";
 import { Badge, Button, Card, SectionHeader } from "@/components/ui";
 import { RouteTab } from "@/context/ActiveTabContext";
+import { useStaffEvent } from "@/context/StaffEventContext";
 import { getApiErrorMessage } from "@/lib/error";
-import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
 import { toastSuccess } from "@/lib/toast";
 
 const C = "#ef4444";
@@ -60,8 +59,9 @@ function formatDateTime(iso?: string | null) {
 }
 
 export default function RaceStaffRaceStatusPage() {
-  const [assignments, setAssignments] = useState<StaffAssignmentDto[]>([]);
-  const [eventId, setEventId] = useState("");
+  // Giải đang làm việc: chọn ở thanh trên, dùng chung mọi trang.
+  const { assignments, eventId, select: setEventId, loading: assignmentsLoading, error: assignmentsError } = useStaffEvent();
+  const [shownEventId, setShownEventId] = useState(eventId);
   const [bib, setBib] = useState("");
   const [runner, setRunner] = useState<RaceStatusRunner | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -75,26 +75,6 @@ export default function RaceStaffRaceStatusPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void listMyStaffAssignments()
-      .then((rows) => {
-        if (!active) return;
-        const usable = rows.filter(isActiveRaceStaffAssignment);
-        setAssignments(usable);
-        setEventId(usable[0]?.eventId ?? "");
-        if (usable.length === 0) setLoading(false);
-      })
-      .catch((e) => {
-        if (!active) return;
-        setError(getApiErrorMessage(e, "Không tải được giải được phân công."));
-        setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const loadEntries = useCallback(async (id: string) => {
     setLoading(true);
@@ -152,9 +132,14 @@ export default function RaceStaffRaceStatusPage() {
 
   const changeEvent = (value: string) => {
     setEventId(value);
+  };
+
+  // Đổi giải (ở đây hoặc trên thanh trên): xoá BIB và lý do đang nhập.
+  if (shownEventId !== eventId) {
+    setShownEventId(eventId);
     changeBib("");
     setReason("");
-  };
+  }
 
   const submit = async () => {
     if (sending) return;
@@ -208,7 +193,13 @@ export default function RaceStaffRaceStatusPage() {
           </div>
         ) : null}
 
-        {!loading && assignments.length === 0 && !error ? (
+        {assignmentsError ? (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {assignmentsError}
+          </div>
+        ) : null}
+
+        {!assignmentsLoading && assignments.length === 0 && !assignmentsError ? (
           <Card className="p-4 text-sm text-muted-foreground">Bạn chưa được phân công Race-staff ở giải nào đang hoạt động.</Card>
         ) : (
           <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">

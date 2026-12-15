@@ -17,7 +17,6 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { listMyStaffAssignments, type StaffAssignmentDto } from "@/api/check-in";
 import {
   listLatestRaceEventLogs,
   listRaceEventLogs,
@@ -25,7 +24,7 @@ import {
   RACE_LOG_EVENTS,
   type RaceEventLog,
 } from "@/api/race-timeline";
-import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
+import { useStaffEvent } from "@/context/StaffEventContext";
 import { cn } from "@/lib/utils";
 
 /** Rows kept in memory; older ones drop off the top. */
@@ -118,15 +117,25 @@ function ConnectionBadge({ state }: { state: ConnectionState }) {
   return <Badge variant="live" className="gap-1.5"><WifiOff className="h-3 w-3" />Mất kết nối</Badge>;
 }
 
+/** Đổi giải (ở đây hoặc trên thanh trên) thì dựng lại timeline để bỏ dòng của giải cũ. */
 export default function RaceTimeline() {
-  const [assignments, setAssignments] = useState<StaffAssignmentDto[]>([]);
-  const [assignmentsLoading, setAssignmentsLoading] = useState(true);
-  const [assignmentsError, setAssignmentsError] = useState("");
-  const [assignmentsRetry, setAssignmentsRetry] = useState(0);
-  const [eventId, setEventId] = useState("");
+  const { eventId } = useStaffEvent();
+  return <RaceTimelineView key={eventId} />;
+}
+
+function RaceTimelineView() {
+  // Giải đang làm việc: chọn ở thanh trên, dùng chung mọi trang.
+  const {
+    assignments,
+    eventId,
+    select,
+    loading: assignmentsLoading,
+    error: assignmentsError,
+    reload: reloadAssignments,
+  } = useStaffEvent();
 
   const [logs, setLogs] = useState<RaceEventLog[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(Boolean(eventId));
   const [historyError, setHistoryError] = useState("");
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [streamKey, setStreamKey] = useState(0);
@@ -140,23 +149,6 @@ export default function RaceTimeline() {
 
   const listRef = useRef<HTMLDivElement>(null);
   const lastSequenceRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void listMyStaffAssignments()
-      .then(rows => {
-        if (!active) return;
-        const usable = rows.filter(isActiveRaceStaffAssignment);
-        setAssignments(usable);
-        // Default to the first active assignment.
-        const first = usable[0]?.eventId ?? "";
-        setHistoryLoading(Boolean(first));
-        setEventId(first);
-      })
-      .catch(e => { if (active) setAssignmentsError(e instanceof Error ? e.message : String(e)); })
-      .finally(() => { if (active) setAssignmentsLoading(false); });
-    return () => { active = false; };
-  }, [assignmentsRetry]);
 
   const receive = useCallback((incoming: RaceEventLog[], fresh: boolean) => {
     if (incoming.length === 0) return;
@@ -173,17 +165,9 @@ export default function RaceTimeline() {
     }
   }, []);
 
-  /** Switch event: drop the previous event's rows before its history loads. */
+  /** Switch event: RaceTimeline remounts this view per event, so old rows are dropped. */
   const selectEvent = (next: string) => {
-    if (next === eventId) return;
-    lastSequenceRef.current = null;
-    setLogs([]);
-    setFreshIds(new Set());
-    setClearedThrough(null);
-    setHistoryError("");
-    setHistoryLoading(Boolean(next));
-    setConnection("connecting");
-    setEventId(next);
+    if (next !== eventId) select(next);
   };
 
   // History for the selected event.
@@ -325,7 +309,7 @@ export default function RaceTimeline() {
         ) : assignmentsError ? (
           <div role="alert" className="space-y-3 rounded-xl border bg-card p-5">
             <p>{assignmentsError}</p>
-            <Button onClick={() => { setAssignmentsLoading(true); setAssignmentsError(""); setAssignmentsRetry(x => x + 1); }}>Thử lại</Button>
+            <Button onClick={reloadAssignments}>Thử lại</Button>
           </div>
         ) : assignments.length === 0 ? (
           <div className="rounded-xl border bg-card p-6">

@@ -26,27 +26,23 @@ import {
   confirmKitCollected,
   getKitPickup,
   listEventCheckIns,
-  listMyStaffAssignments,
   type CheckInListItem,
   type CheckInRequest,
   type CheckInResult,
   type KitPickupInfo,
-  type StaffAssignmentDto,
 } from "@/api/check-in";
 import {
-  cacheAssignment,
   cacheCheckInList,
   isProbablyOffline,
   mergeListWithPending,
   offlineCheckIn,
   previewOfflineCheckIn,
-  readCachedAssignment,
   readCachedCheckInList,
   readQueue,
   removePending,
 } from "@/lib/check-in-offline";
 import { getApiErrorMessage } from "@/lib/error";
-import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
+import { useStaffEvent } from "@/context/StaffEventContext";
 
 type CheckInPayload = Pick<CheckInRequest, "bib" | "qrPayload" | "idNumber" | "outsideWindowReason">;
 
@@ -75,8 +71,13 @@ function formatDt(iso: string) {
 }
 
 export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" }) {
-  const [assignment, setAssignment] = useState<StaffAssignmentDto | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {
+    selected: assignment,
+    eventId,
+    loading,
+    error: assignmentError,
+    reload: reloadAssignments,
+  } = useStaffEvent();
   /** registrationId đang gửi «Xác nhận đã nhận kit». */
   const [kitBusy, setKitBusy] = useState<string | null>(null);
   const [kit, setKit] = useState<KitPickupInfo | null>(null);
@@ -112,7 +113,25 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
     if (preview) previewPanelRef.current?.focus();
   }, [preview]);
 
-  const eventId = assignment?.eventId ?? "";
+  // Đổi giải trên thanh chọn giải → bỏ kết quả/lượt quét đang dở của giải cũ.
+  const [shownEventId, setShownEventId] = useState(eventId);
+  if (shownEventId !== eventId) {
+    setShownEventId(eventId);
+    setSelectedGroupId(null);
+    setPreview(null);
+    setLast(null);
+    setOutside(null);
+    setOutsideReason("");
+    setError(null);
+    setKit(null);
+    setList([]);
+    setPendingCount(0);
+  }
+
+  useEffect(() => {
+    pendingRef.current = false;
+    cooldownRef.current = false;
+  }, [eventId]);
 
   const refreshPending = useCallback((eid: string) => {
     setPendingCount(eid ? readQueue(eid).length : 0);
@@ -126,37 +145,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
     },
     [refreshPending]
   );
-
-  const loadAssignment = useCallback(async () => {
-    setSelectedGroupId(null);
-    setPreview(null);
-    pendingRef.current = false;
-    setLast(null);
-    setOutside(null);
-    setOutsideReason("");
-    setLoading(true);
-    setError(null);
-    try {
-      const items = await listMyStaffAssignments();
-      const first = items.find(isActiveRaceStaffAssignment) ?? null;
-      setAssignment(first);
-      cacheAssignment(first);
-      if (!first) {
-        setError("Chưa có giải Active. Cần BTC mời → đăng nhập kích hoạt trước.");
-      }
-    } catch (e) {
-      const cached = readCachedAssignment();
-      if (cached && isActiveRaceStaffAssignment(cached) && isProbablyOffline(e)) {
-        setAssignment(cached);
-        setError(null);
-      } else {
-        setAssignment(null);
-        setError(getApiErrorMessage(e, "Không tải được phân công."));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   const loadList = useCallback(
     async (eid: string) => {
@@ -218,10 +206,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
     },
     [loadList, refreshPending]
   );
-
-  useEffect(() => {
-    void loadAssignment();
-  }, [loadAssignment]);
 
   useEffect(() => {
     if (eventId) void loadList(eventId);
@@ -419,6 +403,10 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   }, [list, listFilter]);
 
   const checkedCount = list.filter((x) => x.checkedIn).length;
+  const shownError =
+    error ??
+    assignmentError ??
+    (!loading && !assignment ? "Chưa có giải Active. Cần BTC mời → đăng nhập kích hoạt trước." : null);
 
   return (
     <RouteTab tab="scanner">
@@ -437,7 +425,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             type="button"
             onClick={() => {
               if (requestBusyRef.current) return;
-              void loadAssignment();
+              reloadAssignments();
               if (eventId) void loadList(eventId);
               if (eventId && navigator.onLine) void flushQueue(eventId);
             }}
@@ -551,10 +539,10 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               VĐV không có QR? Tra bằng CCCD ở tab «Ghi thủ công».
             </p>
 
-            {error ? (
+            {shownError ? (
               <div className="flex shrink-0 items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-800">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {error}
+                {shownError}
               </div>
             ) : null}
 

@@ -174,6 +174,8 @@ export type StaffAssignmentDto = {
   eventDate?: string | null;
   endDate?: string | null;
   startTime?: string | null;
+  /** BE tính theo ngày Việt Nam: ongoing | upcoming | past (đã kết thúc hoặc huỷ). */
+  phase?: "ongoing" | "upcoming" | "past" | null;
 };
 
 export async function listMyStaffAssignments(): Promise<StaffAssignmentDto[]> {

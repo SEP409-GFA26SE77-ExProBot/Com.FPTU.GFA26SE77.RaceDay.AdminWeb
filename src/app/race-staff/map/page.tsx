@@ -7,32 +7,18 @@ import RaceRouteMap, { type LiveMapMarker } from "@/components/sections/RaceRout
 import { RouteTab } from "@/context/ActiveTabContext";
 import { getCoordinatorMapEvent } from "@/api/coordinator-map";
 import { getEventCourse } from "@/api/race-map";
-import { listMyStaffAssignments, type StaffAssignmentDto } from "@/api/check-in";
+import type { StaffAssignmentDto } from "@/api/check-in";
 import { mapCoordinatorDistance } from "@/lib/coordinator-map.mapper";
 import { courseToCheckpoints } from "@/lib/race-map.mapper";
 import { getApiErrorMessage } from "@/lib/error";
 import type { CoordinatorMapEventDto } from "@/dto/coordinator-map.dto";
 import type { CourseConfigDto } from "@/dto/race-map.dto";
-import { isActiveRaceStaffAssignment } from "@/lib/staff-assignment";
+import { useStaffEvent } from "@/context/StaffEventContext";
 import { useAuthStore } from "@/stores/auth-store";
 import { useLiveStaffPositions } from "./use-live-staff-positions";
 
 export default function RaceStaffMapPage() {
-  const [assignments, setAssignments] = useState<StaffAssignmentDto[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    listMyStaffAssignments().then((items) => {
-      if (!active) return;
-      setAssignments(items.filter(isActiveRaceStaffAssignment));
-    }).catch((error) => {
-      if (active) setError(getApiErrorMessage(error, "Không tải được danh sách phân công sự kiện."));
-    });
-    return () => { active = false; };
-  }, []);
-
-  const selected = assignments?.[0];
+  const { selected, loading, error } = useStaffEvent();
 
   return (
     <RouteTab tab="map">
@@ -41,7 +27,7 @@ export default function RaceStaffMapPage() {
           <CoordinatorEventMap key={selected.eventId} assignment={selected} />
         ) : (
           <div role={error ? "alert" : "status"} className="rounded-xl border border-border bg-card p-8 text-sm text-muted-foreground">
-            {error ?? (assignments ? "Bạn chưa có phân công Race-staff nào đang hoạt động." : "Đang tải phân công…")}
+            {error ?? (loading ? "Đang tải phân công…" : "Bạn chưa có phân công Race-staff nào đang hoạt động.")}
           </div>
         )}
       </div>
