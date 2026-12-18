@@ -24,6 +24,7 @@ import {
   previewCheckIn,
   type CheckInPreview,
   confirmKitCollected,
+  type KitHandover,
   getKitPickup,
   listEventCheckIns,
   type CheckInListItem,
@@ -277,6 +278,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
           pendingRef.current = true;
           return;
         }
+        if (preview?.data.requiresTicketClaim && !navigator.onLine) throw new Error("Vé nhận qua email cần kết nối mạng để check-in.");
         if (!navigator.onLine) {
           const result = offlineCheckIn({
             eventId: eventId.trim(),
@@ -297,6 +299,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             qrPayload: payload.qrPayload,
             idNumber: payload.idNumber,
             outsideWindowReason: payload.outsideWindowReason,
+            confirmPresence: preview?.data.requiresTicketClaim === true,
           });
           setLast(result);
           setPreview(null);
@@ -310,9 +313,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             setOutside({ payload, message: e.message });
             return;
           }
-          if (payload.idNumber && isProbablyOffline(e)) {
+          if ((preview?.data.requiresTicketClaim || payload.idNumber) && isProbablyOffline(e)) {
             setOnline(false);
-            throw new Error("Check-in bằng CCCD cần kết nối mạng.");
+            throw new Error("Vé này cần kết nối mạng để check-in.");
           }
           if (isProbablyOffline(e)) {
             const result = offlineCheckIn({
@@ -365,7 +368,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
 
   /** Bước 2 sau check-in: staff xác nhận đã trao kit (ghi riêng, cần mạng). */
   const confirmKit = useCallback(
-    async (registrationId: string) => {
+    async (registrationId: string, handover?: KitHandover) => {
       if (!eventId || kitBusy) return;
       if (!navigator.onLine) {
         setError("Xác nhận nhận kit cần kết nối mạng.");
@@ -374,7 +377,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       setKitBusy(registrationId);
       setError(null);
       try {
-        const res = await confirmKitCollected(eventId, registrationId);
+        const res = await confirmKitCollected(eventId, registrationId, handover);
+        setPreview((prev) => prev?.data.registrationId === registrationId
+          ? { ...prev, data: { ...prev.data, kitCollectedAtUtc: res.kitCollectedAtUtc } } : prev);
         setLast((prev) =>
           prev && prev.registrationId === registrationId
             ? { ...prev, kitCollectedAtUtc: res.kitCollectedAtUtc }
@@ -622,16 +627,42 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                 {preview.data.fromCache ? (
                   <p className="text-xs text-muted-foreground">Thông tin từ bộ nhớ máy. Chỉ lưu check-in chờ đồng bộ sau khi Verify.</p>
                 ) : null}
+                {preview.data.requiresTicketClaim && !preview.data.canConfirmPresence && (
+                  <p className="text-sm text-amber-700">VĐV cần nhận vé hợp lệ trước khi xác nhận có mặt.</p>
+                )}
+                {preview.data.requiresTicketClaim && !preview.data.kitCollectedAtUtc && (
+                  <form key={preview.data.registrationId} className="grid gap-2 sm:grid-cols-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const data = new FormData(event.currentTarget);
+                      void confirmKit(preview.data.registrationId, {
+                        proxyName: String(data.get("proxyName") || "").trim() || undefined,
+                        proxyIdNumber: String(data.get("proxyIdNumber") || "").trim() || undefined,
+                        outsideWindowReason: String(data.get("reason") || "").trim() || undefined,
+                      });
+                    }}>
+                    <label className="text-sm">Họ tên người nhận hộ (nếu có)
+                      <input name="proxyName" className="block w-full rounded border bg-card p-2" maxLength={150} />
+                    </label>
+                    <label className="text-sm">Giấy tờ người nhận hộ
+                      <input name="proxyIdNumber" className="block w-full rounded border bg-card p-2" maxLength={30} />
+                    </label>
+                    <label className="text-sm">Lý do phát ngoài giờ (nếu có)
+                      <input name="reason" className="block w-full rounded border bg-card p-2" maxLength={500} />
+                    </label>
+                    <button type="submit" disabled={busy || !!kitBusy} className="self-end rounded border px-4 py-2 text-sm font-semibold">Xác nhận phát kit</button>
+                  </form>
+                )}
                 <div className="flex flex-wrap justify-end gap-2">
                   <button type="button" onClick={cancelPreview} disabled={busy}
                     className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-orange-600 disabled:opacity-50">
                     {preview.data.checkedIn ? "Đóng" : "Huỷ"}
                   </button>
-                  {!preview.data.checkedIn && !outside ? (
+                  {!preview.data.checkedIn && !outside && preview.data.canConfirmPresence !== false ? (
                     <button type="button" onClick={() => void submit(preview.payload, true)} disabled={busy}
                       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 px-4 text-sm font-bold text-white hover:from-orange-600 hover:to-red-700 focus-visible:outline-2 focus-visible:outline-orange-600 disabled:opacity-50">
                       {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
-                      Verify check-in
+                      {preview.data.requiresTicketClaim ? "Xác nhận VĐV có mặt" : "Verify check-in"}
                     </button>
                   ) : null}
                 </div>
@@ -699,7 +730,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void confirmKit(last.registrationId)}
+                      onClick={() => void confirmKit(last.registrationId, last.requiresTicketClaim ? {} : undefined)}
                       disabled={!!kitBusy}
                       className="mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
@@ -842,7 +873,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => void confirmKit(r.registrationId)}
+                                  onClick={() => void confirmKit(r.registrationId, r.requiresTicketClaim ? {} : undefined)}
                                   disabled={!!kitBusy}
                                   className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                                 >

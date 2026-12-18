@@ -43,7 +43,7 @@ export default function CheckInGroupDialog({ eventId, groupId, onClose, onSelect
   groupId: string;
   onClose: () => void;
   onSelect: (member: CheckInListItem) => void;
-  onConfirmKit: (registrationId: string) => Promise<KitConfirmation | undefined>;
+  onConfirmKit: (registrationId: string, handover?: object) => Promise<KitConfirmation | undefined>;
   kitBusy: string | null;
 }) {
   const [members, setMembers] = useState<CheckInListItem[]>([]);
@@ -65,7 +65,7 @@ export default function CheckInGroupDialog({ eventId, groupId, onClose, onSelect
 
   async function confirmKit(member: CheckInListItem) {
     setError(null);
-    const result = await onConfirmKit(member.registrationId);
+    const result = await onConfirmKit(member.registrationId, member.requiresTicketClaim ? {} : undefined);
     if (result) {
       setMembers((rows) => rows.map((row) => row.registrationId === result.registrationId
         ? { ...row, kitCollectedAtUtc: result.kitCollectedAtUtc } : row));
