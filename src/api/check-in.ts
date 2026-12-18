@@ -63,6 +63,9 @@ export function getEmergencyContact(eventId: string, bibNumber: string, distance
 }
 
 export type CheckInPreview = {
+  requiresTicketClaim?: boolean;
+  canConfirmPresence?: boolean;
+  kitCollectedAtUtc?: string | null;
   groupId?: string | null;
   isProxy?: boolean;
   registrationId: string;
@@ -95,14 +98,12 @@ export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPrevi
 }
 
 export type CheckInRequest = {
+  confirmPresence?: boolean;
   eventId: string;
   bib?: string;
   qrPayload?: string;
   /** Số CCCD / giấy tờ VĐV khai khi đăng ký. Chỉ tra được khi online. */
   idNumber?: string;
-  /** Người nhận kit hộ: cần cả họ tên và CCCD. */
-  proxyName?: string;
-  proxyIdNumber?: string;
   /** Lý do phát kit ngoài giờ nhận kit (khi API trả code KIT_OUTSIDE_WINDOW). */
   outsideWindowReason?: string;
   /** Giờ quét thật của lượt đồng bộ offline. */
@@ -135,6 +136,7 @@ export async function getKitPickup(eventId: string): Promise<KitPickupInfo> {
 }
 
 export type CheckInResult = {
+  requiresTicketClaim?: boolean;
   groupId?: string | null;
   isProxy?: boolean;
   registrationId: string;
@@ -200,6 +202,7 @@ export async function checkInRegistration(
 }
 
 export type CheckInListItem = {
+  requiresTicketClaim?: boolean;
   groupId?: string | null;
   isProxy?: boolean;
   registrationId: string;
@@ -226,10 +229,12 @@ export type KitConfirmation = {
 };
 
 /** POST /api/v1/event/check-in/{registrationId}/kit?eventId= — bước 2 sau check-in. */
-export async function confirmKitCollected(eventId: string, registrationId: string): Promise<KitConfirmation> {
+export type KitHandover = { outsideWindowReason?: string };
+
+export async function confirmKitCollected(eventId: string, registrationId: string, handover?: KitHandover): Promise<KitConfirmation> {
   return (await api.post(
     `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit`,
-    null,
+    handover ?? null,
     { params: { eventId } }
   )) as KitConfirmation;
 }
