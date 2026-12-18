@@ -636,17 +636,10 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                       event.preventDefault();
                       const data = new FormData(event.currentTarget);
                       void confirmKit(preview.data.registrationId, {
-                        proxyName: String(data.get("proxyName") || "").trim() || undefined,
-                        proxyIdNumber: String(data.get("proxyIdNumber") || "").trim() || undefined,
                         outsideWindowReason: String(data.get("reason") || "").trim() || undefined,
                       });
                     }}>
-                    <label className="text-sm">Họ tên người nhận hộ (nếu có)
-                      <input name="proxyName" className="block w-full rounded border bg-card p-2" maxLength={150} />
-                    </label>
-                    <label className="text-sm">Giấy tờ người nhận hộ
-                      <input name="proxyIdNumber" className="block w-full rounded border bg-card p-2" maxLength={30} />
-                    </label>
+                    <p className="text-sm text-muted-foreground sm:col-span-2">Chỉ xác nhận khi đã trao kit trực tiếp cho VĐV. Check-in có mặt là thao tác riêng.</p>
                     <label className="text-sm">Lý do phát ngoài giờ (nếu có)
                       <input name="reason" className="block w-full rounded border bg-card p-2" maxLength={500} />
                     </label>

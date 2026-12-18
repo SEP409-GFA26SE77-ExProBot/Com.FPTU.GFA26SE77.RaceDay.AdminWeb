@@ -104,9 +104,6 @@ export type CheckInRequest = {
   qrPayload?: string;
   /** Số CCCD / giấy tờ VĐV khai khi đăng ký. Chỉ tra được khi online. */
   idNumber?: string;
-  /** Người nhận kit hộ: cần cả họ tên và CCCD. */
-  proxyName?: string;
-  proxyIdNumber?: string;
   /** Lý do phát kit ngoài giờ nhận kit (khi API trả code KIT_OUTSIDE_WINDOW). */
   outsideWindowReason?: string;
   /** Giờ quét thật của lượt đồng bộ offline. */
@@ -232,7 +229,7 @@ export type KitConfirmation = {
 };
 
 /** POST /api/v1/event/check-in/{registrationId}/kit?eventId= — bước 2 sau check-in. */
-export type KitHandover = { proxyName?: string; proxyIdNumber?: string; outsideWindowReason?: string };
+export type KitHandover = { outsideWindowReason?: string };
 
 export async function confirmKitCollected(eventId: string, registrationId: string, handover?: KitHandover): Promise<KitConfirmation> {
   return (await api.post(
