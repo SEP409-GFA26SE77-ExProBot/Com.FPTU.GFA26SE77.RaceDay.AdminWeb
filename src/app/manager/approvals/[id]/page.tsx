@@ -19,6 +19,7 @@ import {
   MapPin,
   Navigation,
   Route,
+  Shirt,
   Ticket,
   Users,
   XCircle,
@@ -30,6 +31,7 @@ import {
   rejectEvent,
   type AdminEventStaffMember,
 } from "@/api/admin-events";
+import { getEventRaceKit, type RaceKit } from "@/api/race-kit";
 import { getEventCourse, courseHasRoute } from "@/api/race-map";
 import { Badge, Button, Card } from "@/components/ui";
 import RaceRouteMap, {
@@ -72,6 +74,7 @@ const SECTION_NAV: { id: SetupCheckId; label: string; icon: typeof FileText }[] 
     { id: "distances", label: "Cự ly", icon: Route },
     { id: "pricing", label: "Giá vé", icon: Ticket },
     { id: "docs", label: "Tài liệu", icon: FileText },
+    { id: "race-kit", label: "Áo và BIB", icon: Shirt },
     { id: "map", label: "Bản đồ", icon: Navigation },
     { id: "staff", label: "Nhân sự", icon: Users },
   ];
@@ -95,6 +98,7 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
     basic: true,
     map: true,
     docs: true,
+    "race-kit": true,
     staff: true,
   });
   const [activeDistanceIdx, setActiveDistanceIdx] = useState(0);
@@ -107,6 +111,8 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
   const [staffMembers, setStaffMembers] = useState<AdminEventStaffMember[]>([]);
   const [staffLoaded, setStaffLoaded] = useState(false);
   const [staffError, setStaffError] = useState<string | undefined>(undefined);
+  const [raceKit, setRaceKit] = useState<RaceKit | null>(null);
+  const [raceKitError, setRaceKitError] = useState<string | undefined>(undefined);
   const [confirmApproveWarn, setConfirmApproveWarn] = useState(false);
 
   useEffect(() => {
@@ -160,6 +166,16 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
       }
     }
     void load();
+    return () => { active = false; };
+  }, [eventId]);
+
+  useEffect(() => {
+    let active = true;
+    getEventRaceKit(eventId)
+      .then((data) => { if (active) setRaceKit(data); })
+      .catch((err) => {
+        if (active) setRaceKitError(getApiErrorMessage(err, "Không tải được áo và BIB."));
+      });
     return () => { active = false; };
   }, [eventId]);
 
@@ -236,8 +252,14 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
   );
 
   const checks = useMemo(
-    () => (event ? buildOrganizerSetupChecklist(event, mapHint, staffHint) : []),
-    [event, mapHint, staffHint]
+    () =>
+      event
+        ? buildOrganizerSetupChecklist(event, mapHint, staffHint, {
+            raceKit,
+            error: raceKitError,
+          })
+        : [],
+    [event, mapHint, staffHint, raceKit, raceKitError]
   );
   const checkById = useMemo(() => {
     const m = new Map<SetupCheckId, SetupCheckItem>();
@@ -625,6 +647,9 @@ function ManagerEventReview({ eventId }: { eventId: string }) {
                       {s.id === "docs" ? (
                         <DocsDetail docs={docs} />
                       ) : null}
+                      {s.id === "race-kit" ? (
+                        <RaceKitDetail raceKit={raceKit} error={raceKitError} />
+                      ) : null}
                       {s.id === "map" ? (
                         <MapDetail
                           event={event}
@@ -925,6 +950,92 @@ function DocsDetail({
         </li>
       ))}
     </ul>
+  );
+}
+
+function RaceKitDetail({
+  raceKit,
+  error,
+}: {
+  raceKit: RaceKit | null;
+  error?: string;
+}) {
+  if (error) {
+    return (
+      <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+        {error}
+      </p>
+    );
+  }
+  if (!raceKit) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin text-orange-500" />
+        Đang tải áo và BIB…
+      </div>
+    );
+  }
+  const { shirt, bib } = raceKit;
+  if (!shirt && !bib) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Organizer chưa cập nhật mẫu áo, bảng size và mẫu BIB.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <dl className="space-y-2.5">
+        <Row label="Mẫu áo" value={shirt?.name} />
+        {shirt?.description ? (
+          <Row label="Mô tả áo" value={shirt.description} />
+        ) : null}
+        <Row label="Mẫu BIB" value={bib?.name} />
+        {bib?.description ? (
+          <Row label="Mô tả BIB" value={bib.description} />
+        ) : null}
+      </dl>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <RaceKitPhoto title="Hình ảnh áo" url={shirt?.imageUrl} />
+        <RaceKitPhoto title="Bảng size áo" url={shirt?.sizeChartImageUrl} />
+        <RaceKitPhoto title="Mẫu BIB" url={bib?.imageUrl} />
+      </div>
+    </div>
+  );
+}
+
+function RaceKitPhoto({ title, url }: { title: string; url?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const src = url ? mediaOpenUrl(url) : "";
+  return (
+    <figure className="min-w-0 overflow-hidden rounded-xl border border-border bg-muted/20">
+      <div className="flex aspect-[4/3] items-center justify-center">
+        {!src || failed ? (
+          <span className="text-xs text-muted-foreground">
+            {src ? "Không tải được ảnh" : "Chưa có ảnh"}
+          </span>
+        ) : (
+          <a
+            href={src}
+            target="_blank"
+            rel="noreferrer"
+            title={`Mở ảnh gốc: ${title}`}
+            className="h-full w-full"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={src}
+              alt={title}
+              onError={() => setFailed(true)}
+              className="h-full w-full object-contain p-2"
+            />
+          </a>
+        )}
+      </div>
+      <figcaption className="border-t border-border bg-card py-2 text-center text-xs font-semibold">
+        {title}
+      </figcaption>
+    </figure>
   );
 }
 
