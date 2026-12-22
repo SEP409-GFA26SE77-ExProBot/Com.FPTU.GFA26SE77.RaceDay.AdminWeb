@@ -9,13 +9,13 @@ import { loginDestination, ROLE_PREFIX } from "@/lib/route-permissions";
 
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import {
-  Flag,
   Eye,
   EyeOff,
   Loader2,
   AlertCircle,
   ShieldCheck,
 } from "lucide-react";
+import BrandMark from "@/components/BrandMark";
 import "./auth.css";
 
 function LoginHomeInner() {
@@ -105,7 +105,7 @@ function LoginHomeInner() {
       >
         <div className="auth-brand" title="RaceDay Admin">
           <div className="auth-brand-icon">
-            <Flag size={28} />
+            <BrandMark className="size-9" />
           </div>
           <span className="auth-brand-name">RaceDay Admin</span>
         </div>
