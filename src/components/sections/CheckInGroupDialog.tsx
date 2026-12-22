@@ -88,7 +88,7 @@ export default function CheckInGroupDialog({ eventId, groupId, onClose, onSelect
                     <button type="button" disabled={!!kitBusy} onClick={() => onSelect(member)}
                       className="min-h-10 rounded-lg bg-orange-600 px-3 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50">Kiểm tra người này</button>
                   ) : null}
-                  {member.status === "confirmed" && (member.checkedIn || member.requiresTicketClaim) && !member.kitCollectedAtUtc ? (
+                  {member.status === "confirmed" && member.checkedIn && !member.kitCollectedAtUtc ? (
                     <button type="button" disabled={!!kitBusy} onClick={() => onConfirmKit(member)}
                       className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
                       {kitBusy === member.registrationId ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}Xác nhận đã nhận kit

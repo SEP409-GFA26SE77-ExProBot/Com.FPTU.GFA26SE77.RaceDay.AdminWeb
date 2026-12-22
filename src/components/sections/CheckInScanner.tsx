@@ -302,7 +302,6 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             qrPayload: payload.qrPayload,
             idNumber: payload.idNumber,
             outsideWindowReason: payload.outsideWindowReason,
-            confirmPresence: preview?.data.requiresTicketClaim === true,
           });
           setLast(result);
           setPreview(null);
@@ -636,7 +635,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                 {preview.data.requiresTicketClaim && !preview.data.canConfirmPresence && (
                   <p className="text-sm text-amber-700">VĐV cần nhận vé hợp lệ trước khi xác nhận có mặt.</p>
                 )}
-                {preview.data.requiresTicketClaim && !preview.data.kitCollectedAtUtc && (
+                {preview.data.checkedIn && !preview.data.fromCache && !preview.data.kitCollectedAtUtc && (
                   <button type="button" onClick={() => openKitPhoto(preview.data)} disabled={busy || !!kitBusy}
                     className="rounded border px-4 py-2 text-sm font-semibold">Phát kit cho VĐV</button>
                 )}
@@ -649,7 +648,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     <button type="button" onClick={() => void submit(preview.payload, true)} disabled={busy}
                       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 px-4 text-sm font-bold text-white hover:from-orange-600 hover:to-red-700 focus-visible:outline-2 focus-visible:outline-orange-600 disabled:opacity-50">
                       {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
-                      {preview.data.requiresTicketClaim ? "Xác nhận VĐV có mặt" : "Verify check-in"}
+                      Xác nhận check-in
                     </button>
                   ) : null}
                 </div>
