@@ -3,6 +3,7 @@
  * — dùng cho màn admin xem xét duyệt.
  */
 
+import type { RaceKit } from "@/api/race-kit";
 import type { RaceEventDto, TicketPricingDto } from "@/dto/event.dto";
 
 export const REQUIRED_DOC_KEYS = [
@@ -17,6 +18,7 @@ export type SetupCheckId =
   | "distances"
   | "pricing"
   | "docs"
+  | "race-kit"
   | "map"
   | "staff";
 
@@ -42,6 +44,12 @@ export type ChecklistStaffHint = {
   staffError?: string;
   raceStaffCount?: number;
   photographerCount?: number;
+};
+
+export type ChecklistRaceKitHint = {
+  /** null: đang tải hoặc tải lỗi */
+  raceKit: RaceKit | null;
+  error?: string;
 };
 
 function hasPricing(event: RaceEventDto): boolean {
@@ -106,7 +114,8 @@ export function requiredDocsOk(event: RaceEventDto): boolean {
 export function buildOrganizerSetupChecklist(
   event: RaceEventDto,
   hint?: ChecklistMapHint,
-  staffHint?: ChecklistStaffHint
+  staffHint?: ChecklistStaffHint,
+  raceKitHint?: ChecklistRaceKitHint
 ): SetupCheckItem[] {
   const distances = event.distances || [];
   const docs = event.documents || [];
@@ -219,6 +228,27 @@ export function buildOrganizerSetupChecklist(
         : "Chưa thiết lập cung đường",
     },
   ];
+
+  if (raceKitHint !== undefined) {
+    const { raceKit, error } = raceKitHint;
+    const missing: string[] = [];
+    if (!raceKit?.shirt?.imageUrl) missing.push("hình ảnh áo");
+    if (!raceKit?.shirt?.sizeChartImageUrl) missing.push("bảng size áo");
+    if (!raceKit?.bib?.imageUrl) missing.push("mẫu BIB");
+    items.push({
+      id: "race-kit",
+      label: "Áo và BIB",
+      required: false,
+      ok: missing.length === 0,
+      summary: error
+        ? error
+        : !raceKit
+          ? "Đang kiểm tra áo và BIB…"
+          : missing.length === 0
+            ? "Đã có hình ảnh áo, bảng size và mẫu BIB"
+            : `Chưa có ${missing.join(", ")}`,
+    });
+  }
 
   if (staffHint !== undefined) {
     items.push({

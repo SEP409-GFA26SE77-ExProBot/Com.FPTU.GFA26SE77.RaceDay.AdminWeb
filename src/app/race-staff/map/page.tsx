@@ -8,6 +8,7 @@ import { RouteTab } from "@/context/ActiveTabContext";
 import { getCoordinatorMapEvent } from "@/api/coordinator-map";
 import { getEventCourse } from "@/api/race-map";
 import type { StaffAssignmentDto } from "@/api/check-in";
+import { assignmentDistanceId, limitToAssignedDistance } from "@/lib/staff-assignment";
 import { mapCoordinatorDistance } from "@/lib/coordinator-map.mapper";
 import { courseToCheckpoints } from "@/lib/race-map.mapper";
 import { getApiErrorMessage } from "@/lib/error";
@@ -54,6 +55,7 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
   const [panelPage, setPanelPage] = useState<0 | 1>(0);
   const mapRef = useRef<HTMLDivElement>(null);
   const { positions, error: gpsError } = useLiveStaffPositions(assignment.eventId);
+  const assignedDistanceId = assignmentDistanceId(assignment);
   const checkpoints = useMemo(() => courseToCheckpoints(courseResult?.course ?? null), [courseResult]);
   const liveMarkers: LiveMapMarker[] = (positions ?? []).map((person) => ({
     id: person.userId,
@@ -75,8 +77,10 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
     getCoordinatorMapEvent(assignment.eventId)
       .then((dto) => {
         if (!active) return;
-        setEvent(dto);
-        setSelectedDistId(dto.distances.find((distance) => distance.id)?.id ?? "");
+        // Chỉ xem bản đồ của cự ly được phân công.
+        const distances = limitToAssignedDistance(dto.distances, assignedDistanceId);
+        setEvent({ ...dto, distances });
+        setSelectedDistId(distances.find((distance) => distance.id)?.id ?? "");
       })
       .catch((error) => {
         if (!active) return;
@@ -86,7 +90,7 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
     return () => {
       active = false;
     };
-  }, [assignment.eventId, assignment.eventName]);
+  }, [assignment.eventId, assignment.eventName, assignedDistanceId]);
 
   useEffect(() => {
     if (!selectedDistId) return;
@@ -118,7 +122,7 @@ function CoordinatorEventMap({ assignment }: { assignment: StaffAssignmentDto })
   }
 
   const courseMessage = loadError ?? currentResult?.error ?? (!selectedDist
-    ? "Sự kiện này chưa có cự ly nào."
+    ? assignedDistanceId ? "Không tìm thấy cự ly bạn được phân công." : "Sự kiện này chưa có cự ly nào."
     : !currentResult ? "Đang tải cung đường…" : selectedDist.route.length < 2
       ? "Cự ly này chưa được cấu hình đường chạy." : null);
   const eventDate = assignment.eventDate ? new Date(`${assignment.eventDate}T00:00:00`) : null;
