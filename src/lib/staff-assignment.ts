@@ -103,3 +103,25 @@ export function pickStaffAssignment(
 ): StaffAssignmentDto | null {
   return items.find((a) => a.eventId === preferredEventId) ?? items[0] ?? null;
 }
+
+/**
+ * Cự ly được phân công: lấy từ BE, phân công cũ thì suy ra từ checkpoint dạng map:{distanceId}:{checkpointId}.
+ * null = chưa gán cự ly (xem được mọi cự ly như trước).
+ */
+export function assignmentDistanceId(assignment: StaffAssignmentDto): string | null {
+  if (assignment.distanceId) return assignment.distanceId;
+  const ids = [assignment.stationId, ...(assignment.stations ?? []).map((s) => s.stationId)];
+  for (const id of ids) {
+    const match = /^map:([^:]+):/.exec(id ?? "");
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/** Staff / photographer chỉ xem bản đồ của cự ly được phân công. */
+export function limitToAssignedDistance<T extends { id?: string | null }>(
+  distances: T[],
+  distanceId: string | null
+): T[] {
+  return distanceId ? distances.filter((d) => d.id === distanceId) : distances;
+}

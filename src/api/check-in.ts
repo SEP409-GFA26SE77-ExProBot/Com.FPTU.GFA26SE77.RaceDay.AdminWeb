@@ -178,6 +178,8 @@ export type StaffAssignmentDto = {
   startTime?: string | null;
   /** BE tính theo ngày Việt Nam: ongoing | upcoming | past (đã kết thúc hoặc huỷ). */
   phase?: "ongoing" | "upcoming" | "past" | null;
+  /** Cự ly được phân công (BTC gán); null = phân công cũ chưa gán cự ly. */
+  distanceId?: string | null;
 };
 
 export async function listMyStaffAssignments(): Promise<StaffAssignmentDto[]> {
