@@ -17,6 +17,7 @@ import {
 import { RouteTab } from "@/context/ActiveTabContext";
 import ManualRecordPanel from "./ManualRecordPanel";
 import CheckInGroupDialog, { CheckInTicketType } from "./CheckInGroupDialog";
+import KitPhotoDialog from "./KitPhotoDialog";
 import {
   CheckInError,
   KIT_OUTSIDE_WINDOW,
@@ -24,7 +25,6 @@ import {
   previewCheckIn,
   type CheckInPreview,
   confirmKitCollected,
-  type KitHandover,
   getKitPickup,
   listEventCheckIns,
   type CheckInListItem,
@@ -46,6 +46,7 @@ import { getApiErrorMessage } from "@/lib/error";
 import { useStaffEvent } from "@/context/StaffEventContext";
 
 type CheckInPayload = Pick<CheckInRequest, "bib" | "qrPayload" | "idNumber" | "outsideWindowReason">;
+type KitTarget = Pick<CheckInListItem, "registrationId" | "fullName" | "bibNumber">;
 
 /** Lý do mặc định khi đồng bộ lượt quét offline rơi ngoài giờ nhận kit. */
 const OFFLINE_REASON = "Phát kit lúc mất mạng, đồng bộ sau";
@@ -81,6 +82,8 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   } = useStaffEvent();
   /** registrationId đang gửi «Xác nhận đã nhận kit». */
   const [kitBusy, setKitBusy] = useState<string | null>(null);
+  const [kitTarget, setKitTarget] = useState<(KitTarget & { eventId: string }) | null>(null);
+  const photoTarget = kitTarget?.eventId === eventId ? kitTarget : null;
   const [kit, setKit] = useState<KitPickupInfo | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   /** Lượt quét bị chặn vì ngoài giờ nhận kit: chờ staff nhập lý do rồi gửi lại. */
@@ -352,7 +355,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
 
   const onScan = useCallback(
     (detected: { rawValue?: string }[]) => {
-      if (selectedGroupId) return;
+      if (selectedGroupId || photoTarget) return;
       const raw = detected?.[0]?.rawValue?.trim();
       if (!raw) return;
       if (raw === "[object Object]") {
@@ -363,21 +366,21 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       }
       void submit({ qrPayload: raw });
     },
-    [submit, selectedGroupId]
+    [submit, selectedGroupId, photoTarget]
   );
 
   /** Bước 2 sau check-in: staff xác nhận đã trao kit (ghi riêng, cần mạng). */
   const confirmKit = useCallback(
-    async (registrationId: string, handover?: KitHandover) => {
-      if (!eventId || kitBusy) return;
+    async (photo: Blob, reason: string) => {
+      if (!eventId || !photoTarget || kitBusy) throw new Error("Giải đang chọn đã thay đổi hoặc đang gửi ảnh.");
       if (!navigator.onLine) {
-        setError("Xác nhận nhận kit cần kết nối mạng.");
-        return;
+        throw new Error("Xác nhận nhận kit cần kết nối mạng.");
       }
+      const { registrationId } = photoTarget;
       setKitBusy(registrationId);
       setError(null);
       try {
-        const res = await confirmKitCollected(eventId, registrationId, handover);
+        const res = await confirmKitCollected(eventId, registrationId, photo, { outsideWindowReason: reason || undefined });
         setPreview((prev) => prev?.data.registrationId === registrationId
           ? { ...prev, data: { ...prev.data, kitCollectedAtUtc: res.kitCollectedAtUtc } } : prev);
         setLast((prev) =>
@@ -390,15 +393,18 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             x.registrationId === registrationId ? { ...x, kitCollectedAtUtc: res.kitCollectedAtUtc } : x
           )
         );
-        return res;
-      } catch (e) {
-        setError(getApiErrorMessage(e, "Không xác nhận được nhận kit."));
       } finally {
         setKitBusy(null);
       }
     },
-    [eventId, kitBusy]
+    [eventId, kitBusy, photoTarget]
   );
+
+  const openKitPhoto = (runner: KitTarget) => {
+    if (eventId && !kitBusy) {
+      setKitTarget({ ...runner, eventId });
+    }
+  };
 
   const filtered = useMemo(() => {
     if (listFilter === "in") return list.filter((x) => x.checkedIn);
@@ -512,7 +518,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             )}
 
             <div className="relative aspect-[4/3] min-h-0 overflow-hidden rounded-2xl border border-slate-200 bg-zinc-950 lg:aspect-auto lg:flex-1">
-              {eventId ? (
+              {eventId && !photoTarget ? (
                 <Scanner
                   onScan={onScan}
                   onError={() => {}}
@@ -534,7 +540,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                 />
               ) : (
                 <div className="flex h-full items-center justify-center px-6 text-center text-sm text-white/60">
-                  Chưa có giải để mở camera
+                  {photoTarget ? "Đang chụp ảnh nhận kit" : "Chưa có giải để mở camera"}
                 </div>
               )}
             </div>
@@ -631,20 +637,8 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                   <p className="text-sm text-amber-700">VĐV cần nhận vé hợp lệ trước khi xác nhận có mặt.</p>
                 )}
                 {preview.data.requiresTicketClaim && !preview.data.kitCollectedAtUtc && (
-                  <form key={preview.data.registrationId} className="grid gap-2 sm:grid-cols-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const data = new FormData(event.currentTarget);
-                      void confirmKit(preview.data.registrationId, {
-                        outsideWindowReason: String(data.get("reason") || "").trim() || undefined,
-                      });
-                    }}>
-                    <p className="text-sm text-muted-foreground sm:col-span-2">Chỉ xác nhận khi đã trao kit trực tiếp cho VĐV. Check-in có mặt là thao tác riêng.</p>
-                    <label className="text-sm">Lý do phát ngoài giờ (nếu có)
-                      <input name="reason" className="block w-full rounded border bg-card p-2" maxLength={500} />
-                    </label>
-                    <button type="submit" disabled={busy || !!kitBusy} className="self-end rounded border px-4 py-2 text-sm font-semibold">Xác nhận phát kit</button>
-                  </form>
+                  <button type="button" onClick={() => openKitPhoto(preview.data)} disabled={busy || !!kitBusy}
+                    className="rounded border px-4 py-2 text-sm font-semibold">Phát kit cho VĐV</button>
                 )}
                 <div className="flex flex-wrap justify-end gap-2">
                   <button type="button" onClick={cancelPreview} disabled={busy}
@@ -723,7 +717,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void confirmKit(last.registrationId, last.requiresTicketClaim ? {} : undefined)}
+                      onClick={() => openKitPhoto(last)}
                       disabled={!!kitBusy}
                       className="mt-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
@@ -866,7 +860,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => void confirmKit(r.registrationId, r.requiresTicketClaim ? {} : undefined)}
+                                  onClick={() => openKitPhoto(r)}
                                   disabled={!!kitBusy}
                                   className="mt-1 inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                                 >
@@ -890,15 +884,19 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
           </section>
         </div>
       </div>
-      {selectedGroupId && eventId ? (
+      {selectedGroupId && eventId && !photoTarget ? (
         <CheckInGroupDialog key={`${eventId}:${selectedGroupId}`} eventId={eventId} groupId={selectedGroupId}
-          onClose={() => setSelectedGroupId(null)} kitBusy={kitBusy} onConfirmKit={confirmKit}
+          onClose={() => setSelectedGroupId(null)} kitBusy={kitBusy} onConfirmKit={openKitPhoto}
           onSelect={(member) => {
             if (requestBusyRef.current || kitBusy) return;
             cancelPreview();
             setSelectedGroupId(null);
             void submit({ bib: member.bibNumber });
           }} />
+      ) : null}
+      {photoTarget ? (
+        <KitPhotoDialog key={photoTarget.registrationId} runner={photoTarget}
+          onClose={() => setKitTarget(null)} onConfirm={confirmKit} />
       ) : null}
     </RouteTab>
   );

@@ -11,6 +11,7 @@ import {
   type StaffRegistration, type EmergencyContact, type StaffAssignmentDto,
 } from "@/api/check-in";
 import { useStaffEvent } from "@/context/StaffEventContext";
+import KitPhotoViewer from "@/components/sections/KitPhotoViewer";
 import { SectionHeader } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/button";
@@ -501,6 +502,7 @@ function Profile({ eventId, runner, emergency, close }: {
           "Trạng thái": statusLabel(profile.raceStatus),
           "Xuất phát": time(runner.startedAtUtc), "Về đích": time(profile.finishedAtUtc),
         }} />
+        {runner.hasKitPhoto ? <KitPhotoViewer key={runner.id} registrationId={runner.id} /> : null}
         <Details title="Áo thi đấu" fields={{
           "Cỡ áo": profile.shirtSize,
         }} />
