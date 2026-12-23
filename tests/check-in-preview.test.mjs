@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
+import * as jsxRuntime from "react/jsx-runtime";
 
 function load(file, dependencies = {}, globals = {}) {
   const exports = {};
   const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: file,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   vm.runInNewContext(code, {
     exports,
@@ -37,6 +39,35 @@ test("preview calls the read-only endpoint and preserves HTTP/network errors", a
   await assert.rejects(api.previewCheckIn(request), (error) => error.code === "ERR_NETWORK");
   failure = { message: "Forbidden", response: { status: 403 } };
   await assert.rejects(api.previewCheckIn(request), (error) => error.response.status === 403);
+});
+
+test("email group enables kit handover only after the selected member checks in", () => {
+  for (const checkedIn of [false, true]) {
+    let state = 0;
+    const member = { registrationId: "runner", fullName: "Nguyễn An", bibNumber: "00123", status: "confirmed", checkedIn, requiresTicketClaim: true };
+    const selected = [];
+    const { default: Dialog } = load("src/components/sections/CheckInGroupDialog.tsx", {
+      react: { useEffect() {}, useState: () => [[ [member], false, null, 0 ][state++], () => {}] },
+      "react/jsx-runtime": jsxRuntime,
+      "lucide-react": { Loader2: () => null, Users: () => null },
+      "@/api/check-in": {},
+      "@/lib/check-in-offline": {},
+      "@/lib/error": {},
+      "@/components/ui/dialog": {},
+    });
+    const tree = Dialog({ eventId: "race", groupId: "group", onClose() {}, onSelect() {}, onConfirmKit: (row) => selected.push(row), kitBusy: null });
+    function nodes(node) {
+      if (!node || typeof node !== "object") return [];
+      if (Array.isArray(node)) return node.flatMap(nodes);
+      return [node, ...nodes(node.props?.children)];
+    }
+    const button = nodes(tree).find((node) => node.type === "button" && Array.isArray(node.props.children) && node.props.children.includes("Xác nhận đã nhận kit"));
+    assert.equal(Boolean(button), checkedIn);
+    if (button) {
+      button.props.onClick();
+      assert.equal(selected[0].registrationId, "runner");
+    }
+  }
 });
 
 test("offline preview never writes; only Verify queues and marks check-in", () => {

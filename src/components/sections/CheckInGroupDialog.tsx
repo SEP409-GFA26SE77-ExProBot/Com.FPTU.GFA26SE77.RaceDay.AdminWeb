@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2, Users } from "lucide-react";
-import { listEventCheckIns, type CheckInListItem, type KitConfirmation } from "@/api/check-in";
+import { listEventCheckIns, type CheckInListItem } from "@/api/check-in";
 import { mergeListWithPending } from "@/lib/check-in-offline";
 import { getApiErrorMessage } from "@/lib/error";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -43,7 +43,7 @@ export default function CheckInGroupDialog({ eventId, groupId, onClose, onSelect
   groupId: string;
   onClose: () => void;
   onSelect: (member: CheckInListItem) => void;
-  onConfirmKit: (registrationId: string) => Promise<KitConfirmation | undefined>;
+  onConfirmKit: (member: CheckInListItem) => void;
   kitBusy: string | null;
 }) {
   const [members, setMembers] = useState<CheckInListItem[]>([]);
@@ -62,17 +62,6 @@ export default function CheckInGroupDialog({ eventId, groupId, onClose, onSelect
     });
     return () => { active = false; };
   }, [eventId, groupId, retry]);
-
-  async function confirmKit(member: CheckInListItem) {
-    setError(null);
-    const result = await onConfirmKit(member.registrationId);
-    if (result) {
-      setMembers((rows) => rows.map((row) => row.registrationId === result.registrationId
-        ? { ...row, kitCollectedAtUtc: result.kitCollectedAtUtc } : row));
-    } else {
-      setError("Chưa xác nhận được nhận kit. Kiểm tra kết nối và thử lại.");
-    }
-  }
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !kitBusy) onClose(); }}>
@@ -100,7 +89,7 @@ export default function CheckInGroupDialog({ eventId, groupId, onClose, onSelect
                       className="min-h-10 rounded-lg bg-orange-600 px-3 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50">Kiểm tra người này</button>
                   ) : null}
                   {member.status === "confirmed" && member.checkedIn && !member.kitCollectedAtUtc ? (
-                    <button type="button" disabled={!!kitBusy} onClick={() => void confirmKit(member)}
+                    <button type="button" disabled={!!kitBusy} onClick={() => onConfirmKit(member)}
                       className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
                       {kitBusy === member.registrationId ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}Xác nhận đã nhận kit
                     </button>

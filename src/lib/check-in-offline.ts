@@ -161,6 +161,9 @@ export function previewOfflineCheckIn(opts: {
 }): CheckInPreview {
   const { eventId } = opts;
   let bib = opts.bib?.trim() || "";
+  if (opts.qrPayload && /"registration_id"\s*:/.test(opts.qrPayload)) {
+    throw new Error("Vé nhận qua email cần kết nối mạng để check-in.");
+  }
   if (!bib && opts.qrPayload) {
     const parsed = extractBibAndEventFromQr(opts.qrPayload);
     if (parsed.eventId && parsed.eventId.toLowerCase() !== eventId.toLowerCase()) {
@@ -179,6 +182,8 @@ export function previewOfflineCheckIn(opts: {
       `Offline: không thấy BIB ${bib} trong cache. Cần tải list khi còn mạng trước.`
     );
   }
+
+  if (row.requiresTicketClaim) throw new Error("Vé nhận qua email cần kết nối mạng để check-in.");
 
   return {
     registrationId: row.registrationId,

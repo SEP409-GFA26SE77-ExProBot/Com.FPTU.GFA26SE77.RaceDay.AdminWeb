@@ -28,6 +28,7 @@ import {
   usePhotographerEvent,
 } from "@/hooks/usePhotographerEvent";
 import { mapCoordinatorDistance } from "@/lib/coordinator-map.mapper";
+import { assignmentDistanceId, limitToAssignedDistance } from "@/lib/staff-assignment";
 import { getApiErrorMessage } from "@/lib/error";
 import { courseToCheckpoints } from "@/lib/race-map.mapper";
 import { useLiveStaffPositions } from "@/app/race-staff/map/use-live-staff-positions";
@@ -49,6 +50,7 @@ export default function PhotographerAssignmentsPage() {
     assignments,
     assignment,
     stations,
+    assignedDistanceIds,
     eventId,
     setSelectedEventId,
     loading,
@@ -152,7 +154,7 @@ export default function PhotographerAssignmentsPage() {
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <Badge variant="cyan">Vị trí #{idx + 1}</Badge>
+                          <Badge variant="cyan">{idx === 0 ? "Vị trí chính" : `Vị trí phụ ${idx}`}</Badge>
                           {isMapCheckpoint ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                               <MapPin className="size-3" />
@@ -187,7 +189,9 @@ export default function PhotographerAssignmentsPage() {
             key={assignment.eventId}
             eventId={assignment.eventId}
             eventName={assignment.eventName}
+            distanceId={assignmentDistanceId(assignment)}
             assignedLabels={stations.map((s) => s.stationLabel)}
+            assignedDistanceIds={assignedDistanceIds}
           />
         ) : null}
       </div>
@@ -198,11 +202,16 @@ export default function PhotographerAssignmentsPage() {
 function PhotographerEventMap({
   eventId,
   eventName,
+  distanceId,
   assignedLabels,
+  assignedDistanceIds,
 }: {
   eventId: string;
   eventName: string;
+  /** Cự ly được phân công: chỉ hiện bản đồ cự ly này (null = mọi cự ly, phân công cũ). */
+  distanceId: string | null;
   assignedLabels: string[];
+  assignedDistanceIds: string[];
 }) {
   const currentUserId = useAuthStore((s) => s.user?.id);
   const [event, setEvent] = useState<CoordinatorMapEventDto | null>(null);
@@ -254,13 +263,25 @@ function PhotographerEventMap({
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const assignedDistanceKey = assignedDistanceIds.join(",");
+
   useEffect(() => {
     let active = true;
     getCoordinatorMapEvent(eventId)
       .then((dto) => {
         if (!active) return;
-        setEvent(dto);
-        setSelectedDistId(dto.distances.find((d) => d.id)?.id ?? "");
+        const allowed = assignedDistanceKey
+          ? new Set(assignedDistanceKey.split(",").filter(Boolean))
+          : null;
+        const scoped = allowed
+          ? dto.distances.filter((d) => d.id && allowed.has(d.id.toLowerCase()))
+          : limitToAssignedDistance(dto.distances, distanceId);
+        const distances =
+          scoped.length > 0
+            ? scoped
+            : limitToAssignedDistance(dto.distances, distanceId);
+        setEvent({ ...dto, distances });
+        setSelectedDistId(distances.find((d) => d.id)?.id ?? "");
       })
       .catch((err) => {
         if (!active) return;
@@ -277,7 +298,7 @@ function PhotographerEventMap({
     return () => {
       active = false;
     };
-  }, [eventId, eventName]);
+  }, [eventId, eventName, distanceId, assignedDistanceKey]);
 
   useEffect(() => {
     if (!selectedDistId) return;
@@ -348,7 +369,9 @@ function PhotographerEventMap({
           </h2>
           <p className="text-xs text-muted-foreground">
             {event?.location ? `${event.location} · ` : ""}
-            Theo dõi lộ trình từng cự ly, checkpoint và vị trí các nhân sự đang tác nghiệp.
+            {assignedDistanceIds.length > 0
+              ? "Chỉ hiển thị cự ly và cung đường bạn được Ban tổ chức phân công tác nghiệp."
+              : "Bạn được phân công cơ động toàn giải — theo dõi lộ trình, checkpoint và vị trí tác nghiệp."}
           </p>
         </div>
         {event?.distances.length ? (

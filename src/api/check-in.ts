@@ -13,6 +13,7 @@ export type StaffRegistration = {
   raceStatus: string;
   checkedInAtUtc: string | null;
   kitCollectedAtUtc: string | null;
+  hasKitPhoto?: boolean;
   startedAtUtc: string | null;
   finishedAtUtc: string | null;
   phone: string | null;
@@ -63,6 +64,9 @@ export function getEmergencyContact(eventId: string, bibNumber: string, distance
 }
 
 export type CheckInPreview = {
+  requiresTicketClaim?: boolean;
+  canConfirmPresence?: boolean;
+  kitCollectedAtUtc?: string | null;
   groupId?: string | null;
   isProxy?: boolean;
   registrationId: string;
@@ -95,14 +99,12 @@ export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPrevi
 }
 
 export type CheckInRequest = {
+  confirmPresence?: boolean;
   eventId: string;
   bib?: string;
   qrPayload?: string;
   /** Số CCCD / giấy tờ VĐV khai khi đăng ký. Chỉ tra được khi online. */
   idNumber?: string;
-  /** Người nhận kit hộ: cần cả họ tên và CCCD. */
-  proxyName?: string;
-  proxyIdNumber?: string;
   /** Lý do phát kit ngoài giờ nhận kit (khi API trả code KIT_OUTSIDE_WINDOW). */
   outsideWindowReason?: string;
   /** Giờ quét thật của lượt đồng bộ offline. */
@@ -135,6 +137,7 @@ export async function getKitPickup(eventId: string): Promise<KitPickupInfo> {
 }
 
 export type CheckInResult = {
+  requiresTicketClaim?: boolean;
   groupId?: string | null;
   isProxy?: boolean;
   registrationId: string;
@@ -176,6 +179,8 @@ export type StaffAssignmentDto = {
   startTime?: string | null;
   /** BE tính theo ngày Việt Nam: ongoing | upcoming | past (đã kết thúc hoặc huỷ). */
   phase?: "ongoing" | "upcoming" | "past" | null;
+  /** Cự ly được phân công (BTC gán); null = phân công cũ chưa gán cự ly. */
+  distanceId?: string | null;
 };
 
 export async function listMyStaffAssignments(): Promise<StaffAssignmentDto[]> {
@@ -200,6 +205,7 @@ export async function checkInRegistration(
 }
 
 export type CheckInListItem = {
+  requiresTicketClaim?: boolean;
   groupId?: string | null;
   isProxy?: boolean;
   registrationId: string;
@@ -226,12 +232,24 @@ export type KitConfirmation = {
 };
 
 /** POST /api/v1/event/check-in/{registrationId}/kit?eventId= — bước 2 sau check-in. */
-export async function confirmKitCollected(eventId: string, registrationId: string): Promise<KitConfirmation> {
+export type KitHandover = { outsideWindowReason?: string };
+
+export async function confirmKitCollected(eventId: string, registrationId: string, photo: Blob, handover?: KitHandover): Promise<KitConfirmation> {
+  const form = new FormData();
+  form.append("file", photo, "kit-photo.jpg");
+  if (handover?.outsideWindowReason) form.append("outsideWindowReason", handover.outsideWindowReason);
   return (await api.post(
-    `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit`,
-    null,
-    { params: { eventId } }
+    `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit/photo`,
+    form,
+    { params: { eventId }, headers: { "Content-Type": undefined } }
   )) as KitConfirmation;
+}
+
+export function getKitPhoto(registrationId: string, signal: AbortSignal) {
+  return api.get<Blob, Blob>(
+    `${EVENT_API}/registrations/${encodeURIComponent(registrationId)}/kit/photo`,
+    { responseType: "blob", signal }
+  );
 }
 
 /** GET /api/v1/event/check-ins?eventId= */
