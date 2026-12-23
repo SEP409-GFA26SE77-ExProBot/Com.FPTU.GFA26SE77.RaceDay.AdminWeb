@@ -93,6 +93,8 @@ function actionLabel(action: string) {
     PhotoDisputeApproved: "Duyệt khiếu nại ảnh",
     PhotoDisputeRejected: "Từ chối khiếu nại ảnh",
     PhotoRemovedOnRequest: "Gỡ ảnh theo yêu cầu VĐV",
+    PhotoOcrConfigUpdated: "Cập nhật cấu hình AI Photo OCR",
+    PhotoOcrConfigReset: "Khôi phục cấu hình AI Photo OCR mặc định",
     RegistrationCreated: "Đăng ký giải",
     RegistrationConfirmed: "Xác nhận đăng ký",
     RegistrationRejected: "Từ chối đăng ký",
@@ -112,7 +114,16 @@ function payloadPreview(raw?: string | null) {
     const obj = JSON.parse(raw) as Record<string, unknown>;
     return Object.entries(obj)
       .slice(0, 4)
-      .map(([k, v]) => `${k}: ${String(v)}`)
+      .map(([k, v]) => {
+        if (v !== null && typeof v === "object") {
+          const inner = Object.entries(v as Record<string, unknown>)
+            .slice(0, 3)
+            .map(([ik, iv]) => `${ik}=${String(iv)}`)
+            .join(", ");
+          return `${k}: {${inner}}`;
+        }
+        return `${k}: ${String(v)}`;
+      })
       .join(" · ");
   } catch {
     return raw.length > 120 ? raw.slice(0, 120) + "…" : raw;

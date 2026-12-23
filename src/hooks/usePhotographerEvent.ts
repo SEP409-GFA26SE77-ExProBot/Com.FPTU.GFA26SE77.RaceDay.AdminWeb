@@ -30,6 +30,29 @@ export function normalizeAssignmentStations(
 }
 
 /**
+ * Trích danh sách distanceId mà Photographer được phân công trực tiếp (từ distanceId hoặc stationId dạng map:{distanceId}:{checkpointId}).
+ */
+export function extractAssignedDistanceIds(
+  a?: StaffAssignmentDto | null
+): string[] {
+  if (!a) return [];
+  const ids = new Set<string>();
+  if (a.distanceId?.trim()) {
+    ids.add(a.distanceId.trim().toLowerCase());
+  }
+  const stations = normalizeAssignmentStations(a);
+  for (const st of stations) {
+    if (st.stationId.startsWith("map:")) {
+      const parts = st.stationId.split(":");
+      if (parts[1]?.trim()) {
+        ids.add(parts[1].trim().toLowerCase());
+      }
+    }
+  }
+  return [...ids];
+}
+
+/**
  * Giải Photographer đang làm việc: đọc từ StaffEventProvider (ô chọn giải trên thanh trên),
  * nên mọi trang dùng chung một lựa chọn và lựa chọn được nhớ khi chuyển trang.
  */
@@ -41,10 +64,16 @@ export function usePhotographerEvent() {
     [selected]
   );
 
+  const assignedDistanceIds = useMemo(
+    () => extractAssignedDistanceIds(selected),
+    [selected]
+  );
+
   return {
     assignments,
     assignment: selected,
     stations,
+    assignedDistanceIds,
     eventId: selected?.eventId ?? "",
     eventName: selected?.eventName ?? "",
     selectedEventId: selected?.eventId ?? "",

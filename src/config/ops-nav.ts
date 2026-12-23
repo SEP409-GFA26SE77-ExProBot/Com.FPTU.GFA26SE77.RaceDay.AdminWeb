@@ -66,6 +66,12 @@ export const ADMINISTRATOR_NAV: OpsRoleNav = {
           href: "/finance",
           icon: Scale,
         },
+        {
+          id: "settings",
+          label: "Cấu hình AI & OCR",
+          href: "/settings",
+          icon: ScanSearch,
+        },
       ],
     },
   ],

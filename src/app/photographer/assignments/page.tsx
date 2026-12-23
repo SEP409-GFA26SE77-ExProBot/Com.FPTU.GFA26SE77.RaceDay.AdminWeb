@@ -50,6 +50,7 @@ export default function PhotographerAssignmentsPage() {
     assignments,
     assignment,
     stations,
+    assignedDistanceIds,
     eventId,
     setSelectedEventId,
     loading,
@@ -190,6 +191,7 @@ export default function PhotographerAssignmentsPage() {
             eventName={assignment.eventName}
             distanceId={assignmentDistanceId(assignment)}
             assignedLabels={stations.map((s) => s.stationLabel)}
+            assignedDistanceIds={assignedDistanceIds}
           />
         ) : null}
       </div>
@@ -202,12 +204,14 @@ function PhotographerEventMap({
   eventName,
   distanceId,
   assignedLabels,
+  assignedDistanceIds,
 }: {
   eventId: string;
   eventName: string;
   /** Cự ly được phân công: chỉ hiện bản đồ cự ly này (null = mọi cự ly, phân công cũ). */
   distanceId: string | null;
   assignedLabels: string[];
+  assignedDistanceIds: string[];
 }) {
   const currentUserId = useAuthStore((s) => s.user?.id);
   const [event, setEvent] = useState<CoordinatorMapEventDto | null>(null);
@@ -259,12 +263,23 @@ function PhotographerEventMap({
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const assignedDistanceKey = assignedDistanceIds.join(",");
+
   useEffect(() => {
     let active = true;
     getCoordinatorMapEvent(eventId)
       .then((dto) => {
         if (!active) return;
-        const distances = limitToAssignedDistance(dto.distances, distanceId);
+        const allowed = assignedDistanceKey
+          ? new Set(assignedDistanceKey.split(",").filter(Boolean))
+          : null;
+        const scoped = allowed
+          ? dto.distances.filter((d) => d.id && allowed.has(d.id.toLowerCase()))
+          : limitToAssignedDistance(dto.distances, distanceId);
+        const distances =
+          scoped.length > 0
+            ? scoped
+            : limitToAssignedDistance(dto.distances, distanceId);
         setEvent({ ...dto, distances });
         setSelectedDistId(distances.find((d) => d.id)?.id ?? "");
       })
@@ -283,7 +298,7 @@ function PhotographerEventMap({
     return () => {
       active = false;
     };
-  }, [eventId, eventName, distanceId]);
+  }, [eventId, eventName, distanceId, assignedDistanceKey]);
 
   useEffect(() => {
     if (!selectedDistId) return;
@@ -354,7 +369,9 @@ function PhotographerEventMap({
           </h2>
           <p className="text-xs text-muted-foreground">
             {event?.location ? `${event.location} · ` : ""}
-            Theo dõi lộ trình từng cự ly, checkpoint và vị trí các nhân sự đang tác nghiệp.
+            {assignedDistanceIds.length > 0
+              ? "Chỉ hiển thị cự ly và cung đường bạn được Ban tổ chức phân công tác nghiệp."
+              : "Bạn được phân công cơ động toàn giải — theo dõi lộ trình, checkpoint và vị trí tác nghiệp."}
           </p>
         </div>
         {event?.distances.length ? (
