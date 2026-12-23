@@ -615,6 +615,9 @@ export default function PhotographerAnalyticsPage() {
                   </>
                 ) : null}
               </p>
+              <p className="mt-1 font-mono text-[10px] text-muted-foreground/80">
+                Nguồn: photo.photos.OcrDurationMs (AI latency_ms)
+              </p>
             </div>
 
             <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -636,6 +639,9 @@ export default function PhotographerAnalyticsPage() {
                 <span className="font-semibold text-foreground">
                   {data?.last24HoursProcessed ?? 0}
                 </span>
+              </p>
+              <p className="mt-1 font-mono text-[10px] text-muted-foreground/80">
+                Nguồn: OcrCompletedAtUtc (Matched+Review+Discarded)
               </p>
             </div>
 
@@ -661,6 +667,9 @@ export default function PhotographerAnalyticsPage() {
                   {data?.manualTagCount ?? 0}
                 </span>
               </p>
+              <p className="mt-1 font-mono text-[10px] text-muted-foreground/80">
+                Nguồn: photo_tags.Confidence (Source=Ocr)
+              </p>
             </div>
 
             <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -679,6 +688,9 @@ export default function PhotographerAnalyticsPage() {
                   {formatBytes(data?.avgSizeBytes ?? 0)}
                 </span>{" "}
                 · Tổng {pipelineTotal.toLocaleString("vi-VN")} file
+              </p>
+              <p className="mt-1 font-mono text-[10px] text-muted-foreground/80">
+                Nguồn: photo.photos.SizeBytes (lúc upload R2)
               </p>
             </div>
           </div>

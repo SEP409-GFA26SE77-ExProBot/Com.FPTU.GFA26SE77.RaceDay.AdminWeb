@@ -13,6 +13,7 @@ export type StaffRegistration = {
   raceStatus: string;
   checkedInAtUtc: string | null;
   kitCollectedAtUtc: string | null;
+  hasKitPhoto?: boolean;
   startedAtUtc: string | null;
   finishedAtUtc: string | null;
   phone: string | null;
@@ -170,7 +171,6 @@ export type StaffAssignmentDto = {
   eventName: string;
   role: string;
   status: string;
-  distanceId?: string | null;
   stationId?: string | null;
   stationLabel?: string | null;
   stations?: StaffStationItemDto[];
@@ -179,6 +179,8 @@ export type StaffAssignmentDto = {
   startTime?: string | null;
   /** BE tính theo ngày Việt Nam: ongoing | upcoming | past (đã kết thúc hoặc huỷ). */
   phase?: "ongoing" | "upcoming" | "past" | null;
+  /** Cự ly được phân công (BTC gán); null = phân công cũ chưa gán cự ly. */
+  distanceId?: string | null;
 };
 
 export async function listMyStaffAssignments(): Promise<StaffAssignmentDto[]> {
@@ -232,12 +234,22 @@ export type KitConfirmation = {
 /** POST /api/v1/event/check-in/{registrationId}/kit?eventId= — bước 2 sau check-in. */
 export type KitHandover = { outsideWindowReason?: string };
 
-export async function confirmKitCollected(eventId: string, registrationId: string, handover?: KitHandover): Promise<KitConfirmation> {
+export async function confirmKitCollected(eventId: string, registrationId: string, photo: Blob, handover?: KitHandover): Promise<KitConfirmation> {
+  const form = new FormData();
+  form.append("file", photo, "kit-photo.jpg");
+  if (handover?.outsideWindowReason) form.append("outsideWindowReason", handover.outsideWindowReason);
   return (await api.post(
-    `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit`,
-    handover ?? null,
-    { params: { eventId } }
+    `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit/photo`,
+    form,
+    { params: { eventId }, headers: { "Content-Type": undefined } }
   )) as KitConfirmation;
+}
+
+export function getKitPhoto(registrationId: string, signal: AbortSignal) {
+  return api.get<Blob, Blob>(
+    `${EVENT_API}/registrations/${encodeURIComponent(registrationId)}/kit/photo`,
+    { responseType: "blob", signal }
+  );
 }
 
 /** GET /api/v1/event/check-ins?eventId= */

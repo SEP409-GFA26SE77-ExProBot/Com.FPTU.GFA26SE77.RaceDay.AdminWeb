@@ -16,7 +16,6 @@ import { logout } from "@/api/auth";
 import { useActiveTab } from "@/context/ActiveTabContext";
 import {
   ChevronDown,
-  Flag,
   KeyRound,
   LogOut,
   Menu,
@@ -28,6 +27,7 @@ import {
 import { ThemeToggle } from "./ui";
 import { getNavBlockMessage } from "@/lib/nav-guard";
 import { toastWarn } from "@/lib/toast";
+import BrandMark from "@/components/BrandMark";
 
 export type OpsIcon = LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -152,8 +152,8 @@ export default function OpsShell({
               collapsed ? "gap-0 lg:justify-center" : "gap-3"
             }`}
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-400 to-red-600 shadow-lg shadow-orange-500/25">
-              <Flag className="h-5 w-5" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c8401a] text-white">
+              <BrandMark className="size-7" />
             </span>
             <span
               className={`${collapsed ? "lg:hidden" : ""} whitespace-nowrap text-lg font-black tracking-tight`}
