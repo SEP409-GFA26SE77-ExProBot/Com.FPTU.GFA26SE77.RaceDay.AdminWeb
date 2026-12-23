@@ -7,11 +7,15 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  Calculator,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Cpu,
   Download,
   HardDrive,
+  Info,
   Loader2,
   MapPin,
   RefreshCw,
@@ -20,6 +24,7 @@ import {
 } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
+import { OcrAcademicReferencePanel } from "@/components/photographer/OcrAcademicReferencePanel";
 import { PhotographerPageHeader } from "@/components/photographer/PhotographerChrome";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +43,7 @@ import {
   listPhotographerPhotos,
   ocrBatchRates,
   primaryBib,
+  statusLabel,
   type PhotoAnalyticsDto,
   type PhotoListItemDto,
 } from "@/api/photo";
@@ -94,6 +100,7 @@ export default function PhotographerAnalyticsPage() {
   const [windowFilter, setWindowFilter] = useState<TimeWindow>("all");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [chartMode, setChartMode] = useState<ChartMode>("daily");
+  const [showAuditProof, setShowAuditProof] = useState(true);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -290,7 +297,20 @@ export default function PhotographerAnalyticsPage() {
         ["avgProcessingSeconds", data.avgProcessingSeconds],
         ["p50ProcessingSeconds", data.p50ProcessingSeconds],
         ["p95ProcessingSeconds", data.p95ProcessingSeconds],
+        ["minProcessingSeconds", data.minProcessingSeconds ?? 0],
+        ["maxProcessingSeconds", data.maxProcessingSeconds ?? 0],
+        ["totalProcessingSeconds", data.totalProcessingSeconds ?? 0],
+        ["timingSampleCount", data.timingSampleCount ?? 0],
+        ["measuredTimingSampleCount", data.measuredTimingSampleCount ?? 0],
         ["avgOcrConfidence", data.avgOcrConfidence],
+        ["totalOcrConfidenceSum", data.totalOcrConfidenceSum ?? 0],
+        ["ocrTagCount", data.ocrTagCount],
+        ["manualTagCount", data.manualTagCount],
+        ["weightModel", data.weightModel ?? 0.7],
+        ["weightMatch", data.weightMatch ?? 0.3],
+        ["thresholdAuto", data.thresholdAuto],
+        ["thresholdReviewMin", data.thresholdReviewMin],
+        ["reportSoftCap", data.reportSoftCap ?? 0.95],
         ["lastHourProcessed", data.lastHourProcessed],
         ["last24HoursProcessed", data.last24HoursProcessed],
         ["ocrMatchPct", rates.matchPct],
@@ -582,12 +602,18 @@ export default function PhotographerAnalyticsPage() {
               <p className="mt-1 text-xs text-muted-foreground">
                 TB:{" "}
                 <span className="font-semibold text-foreground">
-                  {data ? `${data.avgProcessingSeconds.toFixed(1)}s` : "—"}
+                  {data ? `${data.avgProcessingSeconds.toFixed(2)}s` : "—"}
                 </span>{" "}
                 · P95:{" "}
                 <span className="font-semibold text-foreground">
-                  {data ? `${data.p95ProcessingSeconds.toFixed(1)}s` : "—"}
+                  {data ? `${data.p95ProcessingSeconds.toFixed(2)}s` : "—"}
                 </span>
+                {data && (data.timingSampleCount ?? 0) > 0 ? (
+                  <>
+                    {" "}
+                    · N={data.timingSampleCount} mẫu
+                  </>
+                ) : null}
               </p>
             </div>
 
@@ -656,6 +682,276 @@ export default function PhotographerAnalyticsPage() {
               </p>
             </div>
           </div>
+
+          {/* Giải trình nguồn số liệu, Công thức Độ tin cậy & Bảng đối chiếu bấm máy tính tay */}
+          {data ? (
+            <div className="rounded-2xl border border-cyan-500/30 bg-card shadow-sm">
+              <button
+                type="button"
+                onClick={() => setShowAuditProof((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-muted/30"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex size-8 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
+                    <Calculator className="size-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-extrabold text-foreground">
+                      Giải trình nguồn số liệu, Công thức Độ tin cậy &amp; Đối chiếu bấm máy tính tay
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Hiển thị đầy đủ tử số, mẫu số, nguồn cột DB và nhật ký đo từng ảnh để kiểm chứng độc lập bằng máy tính cầm tay.
+                    </p>
+                  </div>
+                </div>
+                {showAuditProof ? (
+                  <ChevronUp className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                )}
+              </button>
+
+              {showAuditProof ? (
+                <div className="space-y-4 border-t border-border p-4 text-xs">
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {/* Box 1: Cách đo và kiểm chứng Thời gian OCR */}
+                    <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5">
+                      <p className="flex items-center gap-1.5 font-extrabold text-foreground">
+                        <Clock className="size-3.5 text-cyan-600 dark:text-cyan-400" />
+                        1. Nguồn đo &amp; Cách bấm tay Thời gian xử lý OCR
+                      </p>
+                      <div className="rounded-lg border border-border bg-background p-2.5 font-mono text-[11px] leading-relaxed">
+                        <p>
+                          Tổng thời lượng ∑t ={" "}
+                          <strong>
+                            {(data.totalProcessingSeconds ?? 0).toFixed(3)}s
+                          </strong>
+                        </p>
+                        <p>
+                          Số ảnh mẫu đã đo N ={" "}
+                          <strong>{data.timingSampleCount ?? 0} ảnh</strong>{" "}
+                          ({data.measuredTimingSampleCount ?? 0} mẫu đo trực tiếp từ AI Worker)
+                        </p>
+                        <p className="mt-1 text-cyan-700 dark:text-cyan-300">
+                          ⇒ Thời gian TB = ∑t ÷ N ={" "}
+                          {(data.totalProcessingSeconds ?? 0).toFixed(3)} ÷{" "}
+                          {data.timingSampleCount || 1} ={" "}
+                          <strong>{data.avgProcessingSeconds.toFixed(2)}s</strong>{" "}
+                          (Min {(data.minProcessingSeconds ?? 0).toFixed(2)}s · P50{" "}
+                          {data.p50ProcessingSeconds.toFixed(2)}s · P95{" "}
+                          {data.p95ProcessingSeconds.toFixed(2)}s · Max{" "}
+                          {(data.maxProcessingSeconds ?? 0).toFixed(2)}s)
+                        </p>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        <strong className="text-foreground">Nguồn dữ liệu DB:</strong>{" "}
+                        Cột <code className="rounded bg-muted px-1 font-mono">photo.photos.OcrDurationMs</code>{" "}
+                        (ghi nhận <code className="rounded bg-muted px-1 font-mono">latency_ms</code> thực tế từ Python YOLOv8n + PaddleOCR PP-OCRv5 giữa{" "}
+                        <code className="rounded bg-muted px-1 font-mono">OcrStartedAtUtc</code> →{" "}
+                        <code className="rounded bg-muted px-1 font-mono">OcrCompletedAtUtc</code>). Tách biệt hoàn toàn khỏi thời gian chờ người dùng bấm nút sau khi upload và giữ bất biến khi Publish/Sửa BIB.
+                      </p>
+                    </div>
+
+                    {/* Box 2: Nguồn công thức & Cách bấm tay Độ tin cậy */}
+                    <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3.5">
+                      <p className="flex items-center gap-1.5 font-extrabold text-foreground">
+                        <ScanSearch className="size-3.5 text-indigo-600 dark:text-indigo-400" />
+                        2. Nguồn đo &amp; Công thức Độ tin cậy AI (Confidence Fusion)
+                      </p>
+                      <div className="rounded-lg border border-border bg-background p-2.5 font-mono text-[11px] leading-relaxed">
+                        <p>
+                          Tổng điểm tin cậy ∑C_final ={" "}
+                          <strong>
+                            {(data.totalOcrConfidenceSum ?? 0).toFixed(4)}
+                          </strong>{" "}
+                          ({((data.totalOcrConfidenceSum ?? 0) * 100).toFixed(2)}%)
+                        </p>
+                        <p>
+                          Số tag nguồn AI (Source = Ocr) M ={" "}
+                          <strong>{data.ocrTagCount} tag</strong>{" "}
+                          (tách riêng {data.manualTagCount} tag sửa tay 100% không tính vào TB AI)
+                        </p>
+                        <p className="mt-1 text-indigo-700 dark:text-indigo-300">
+                          ⇒ Độ tin cậy TB = ∑C_final ÷ M ={" "}
+                          {data.ocrTagCount > 0
+                            ? `${(data.totalOcrConfidenceSum ?? 0).toFixed(4)} ÷ ${data.ocrTagCount} = ${(data.avgOcrConfidence * 100).toFixed(2)}%`
+                            : "Chưa có tag OCR"}
+                        </p>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        <strong className="text-foreground">Công thức đang kích hoạt (cấu hình động tại Admin):</strong>{" "}
+                        <code className="rounded bg-muted px-1 font-mono">
+                          C_final = clamp(min({(data.weightModel ?? 0.7).toFixed(2)}×C_model +{" "}
+                          {(data.weightMatch ?? 0.3).toFixed(2)}×S_match −{" "}
+                          {(data.ambiguousPenalty ?? 0.08).toFixed(2)}×I_amb, C_model +{" "}
+                          {(data.matchBoostMax ?? 0.04).toFixed(2)}), 0,{" "}
+                          {(data.reportSoftCap ?? 0.95).toFixed(2)})
+                        </code>
+                        . Mô hình thị giác: <strong>YOLOv8n</strong> (COCO person torso bands) +{" "}
+                        <strong>PaddleOCR PP-OCRv5_mobile</strong> + đối soát Levenshtein Roster giải.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Bảng mẫu đo từng ảnh để bấm máy tính tay */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 font-extrabold text-foreground">
+                        <Info className="size-3.5 text-cyan-600 dark:text-cyan-400" />
+                        Bảng đối chiếu chi tiết từng ảnh trong tập mẫu ({data.recentProcessedSamples?.length ?? 0}/
+                        {data.timingSampleCount ?? 0} ảnh gần nhất)
+                      </p>
+                      {(data.recentProcessedSamples?.length ?? 0) > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-8 text-[11px]"
+                          onClick={() => {
+                            const samples = data.recentProcessedSamples ?? [];
+                            const rows: (string | number)[][] = [
+                              [
+                                "stt",
+                                "photoId",
+                                "fileName",
+                                "status",
+                                "isPublished",
+                                "bibs",
+                                "avgOcrConfidencePct",
+                                "ocrStartedAtUtc",
+                                "ocrCompletedAtUtc",
+                                "durationSeconds",
+                                "timingSource",
+                              ],
+                              ...samples.map((s, idx) => [
+                                idx + 1,
+                                s.photoId,
+                                s.fileName || "",
+                                s.status,
+                                s.isPublished ? "true" : "false",
+                                (s.bibs || []).join("; "),
+                                s.avgTagConfidence != null
+                                  ? Number((s.avgTagConfidence * 100).toFixed(2))
+                                  : "",
+                                s.ocrStartedAtUtc || "",
+                                s.ocrCompletedAtUtc || "",
+                                s.durationSeconds,
+                                s.timingSource,
+                              ]),
+                            ];
+                            downloadCsv(
+                              `raceday-ocr-audit-samples-${new Date().toISOString().slice(0, 10)}.csv`,
+                              rows
+                            );
+                            toastSuccess("Đã tải CSV bảng mẫu đo thời gian & độ tin cậy OCR.");
+                          }}
+                        >
+                          <Download className="size-3.5" />
+                          Tải CSV bảng đối chiếu bấm tay
+                        </Button>
+                      ) : null}
+                    </div>
+
+                    {!(data.recentProcessedSamples?.length) ? (
+                      <p className="rounded-xl border border-dashed border-border bg-muted/20 py-4 text-center text-muted-foreground">
+                        Chưa có mẫu ảnh hoàn tất OCR trong khung thời gian này.
+                      </p>
+                    ) : (
+                      <div className="max-h-72 overflow-auto rounded-xl border border-border">
+                        <Table className="min-w-[680px] text-[11px]">
+                          <TableHeader>
+                            <TableRow className="bg-muted/50 hover:bg-muted/50">
+                              <TableHead className="w-10">#</TableHead>
+                              <TableHead>Ảnh / File</TableHead>
+                              <TableHead>Trạng thái</TableHead>
+                              <TableHead>BIB</TableHead>
+                              <TableHead>Conf AI TB</TableHead>
+                              <TableHead>Hoàn tất OCR (VN)</TableHead>
+                              <TableHead className="text-right">Thời lượng (s)</TableHead>
+                              <TableHead>Nguồn đo</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {data.recentProcessedSamples.map((s, idx) => (
+                              <TableRow key={s.photoId}>
+                                <TableCell className="tabular-nums text-muted-foreground">
+                                  {idx + 1}
+                                </TableCell>
+                                <TableCell className="font-mono">
+                                  <span className="font-semibold text-foreground">
+                                    {s.fileName || `#${s.photoId.slice(0, 8)}`}
+                                  </span>
+                                  <span className="ml-1.5 text-[10px] text-muted-foreground">
+                                    ({s.photoId.slice(0, 8)})
+                                  </span>
+                                </TableCell>
+                                <TableCell>{statusLabel(s.status)}</TableCell>
+                                <TableCell className="font-mono font-semibold">
+                                  {s.bibs?.length ? s.bibs.join(", ") : "—"}
+                                </TableCell>
+                                <TableCell className="tabular-nums">
+                                  {s.avgTagConfidence != null
+                                    ? `${(s.avgTagConfidence * 100).toFixed(2)}%`
+                                    : "—"}
+                                </TableCell>
+                                <TableCell className="tabular-nums text-muted-foreground">
+                                  {s.ocrCompletedAtUtc
+                                    ? new Date(s.ocrCompletedAtUtc).toLocaleTimeString("vi-VN", {
+                                        hour12: false,
+                                      })
+                                    : "—"}
+                                </TableCell>
+                                <TableCell className="text-right font-mono font-bold tabular-nums text-cyan-700 dark:text-cyan-300">
+                                  {s.durationSeconds.toFixed(2)}s
+                                </TableCell>
+                                <TableCell>
+                                  {s.timingSource === "measured_ocr" ? (
+                                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                      AI Worker chuẩn
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                                      title="Ảnh từ phiên bản cũ chưa có cột OcrDurationMs (tính UpdatedAt - CreatedAt)"
+                                    >
+                                      Dữ liệu cũ (Updated−Created)
+                                    </span>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    )}
+                    {(data.recentProcessedSamples?.length ?? 0) > 0 ? (
+                      <p className="text-right font-mono text-[11px] text-muted-foreground">
+                        Tổng {data.recentProcessedSamples!.length} dòng hiển thị ={" "}
+                        <strong className="text-foreground">
+                          {data.recentProcessedSamples!
+                            .reduce((acc, x) => acc + x.durationSeconds, 0)
+                            .toFixed(2)}
+                          s
+                        </strong>{" "}
+                        → Trung bình các dòng hiển thị ={" "}
+                        <strong className="text-cyan-700 dark:text-cyan-300">
+                          {(
+                            data.recentProcessedSamples!.reduce(
+                              (acc, x) => acc + x.durationSeconds,
+                              0
+                            ) / data.recentProcessedSamples!.length
+                          ).toFixed(2)}
+                          s/ảnh
+                        </strong>
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <OcrAcademicReferencePanel />
         </section>
 
         {/* Charts Row */}

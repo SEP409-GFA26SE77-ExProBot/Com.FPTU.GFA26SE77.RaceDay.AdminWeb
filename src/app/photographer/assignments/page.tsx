@@ -49,6 +49,7 @@ export default function PhotographerAssignmentsPage() {
     assignments,
     assignment,
     stations,
+    assignedDistanceIds,
     eventId,
     setSelectedEventId,
     loading,
@@ -188,6 +189,7 @@ export default function PhotographerAssignmentsPage() {
             eventId={assignment.eventId}
             eventName={assignment.eventName}
             assignedLabels={stations.map((s) => s.stationLabel)}
+            assignedDistanceIds={assignedDistanceIds}
           />
         ) : null}
       </div>
@@ -199,10 +201,12 @@ function PhotographerEventMap({
   eventId,
   eventName,
   assignedLabels,
+  assignedDistanceIds,
 }: {
   eventId: string;
   eventName: string;
   assignedLabels: string[];
+  assignedDistanceIds: string[];
 }) {
   const currentUserId = useAuthStore((s) => s.user?.id);
   const [event, setEvent] = useState<CoordinatorMapEventDto | null>(null);
@@ -259,8 +263,16 @@ function PhotographerEventMap({
     getCoordinatorMapEvent(eventId)
       .then((dto) => {
         if (!active) return;
-        setEvent(dto);
-        setSelectedDistId(dto.distances.find((d) => d.id)?.id ?? "");
+        const scoped =
+          assignedDistanceIds.length > 0
+            ? dto.distances.filter(
+                (d) => d.id && assignedDistanceIds.includes(d.id.toLowerCase())
+              )
+            : dto.distances;
+        const effectiveDistances =
+          scoped.length > 0 ? scoped : dto.distances;
+        setEvent({ ...dto, distances: effectiveDistances });
+        setSelectedDistId(effectiveDistances.find((d) => d.id)?.id ?? "");
       })
       .catch((err) => {
         if (!active) return;
@@ -348,7 +360,9 @@ function PhotographerEventMap({
           </h2>
           <p className="text-xs text-muted-foreground">
             {event?.location ? `${event.location} · ` : ""}
-            Theo dõi lộ trình từng cự ly, checkpoint và vị trí các nhân sự đang tác nghiệp.
+            {assignedDistanceIds.length > 0
+              ? "Chỉ hiển thị cự ly và cung đường bạn được Ban tổ chức phân công tác nghiệp."
+              : "Bạn được phân công cơ động toàn giải — theo dõi lộ trình, checkpoint và vị trí tác nghiệp."}
           </p>
         </div>
         {event?.distances.length ? (

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ImagePlus, Loader2, Upload } from "lucide-react";
+import { ArrowRight, ImagePlus, Loader2, MapPin, Upload } from "lucide-react";
 import { RouteTab } from "@/context/ActiveTabContext";
 import { AssignmentBanner } from "@/components/photographer/AssignmentBanner";
 import {
@@ -44,6 +44,7 @@ export default function PhotographerUploadPage() {
   const {
     assignments,
     assignment,
+    stations,
     eventId,
     setSelectedEventId,
     loading,
@@ -55,7 +56,20 @@ export default function PhotographerUploadPage() {
   const uploadStartedAt = useRef<number>(0);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [selectedZone, setSelectedZone] = useState<string>("");
   const [items, setItems] = useState<PhotoListItemDto[]>([]);
+
+  useEffect(() => {
+    if (stations.length > 0) {
+      setSelectedZone((prev) =>
+        prev && stations.some((s) => s.stationLabel === prev)
+          ? prev
+          : stations[0].stationLabel
+      );
+    } else {
+      setSelectedZone("");
+    }
+  }, [eventId, stations]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loadingList, setLoadingList] = useState(false);
@@ -159,7 +173,7 @@ export default function PhotographerUploadPage() {
       const res = await bulkUploadPhotos(
         eventId,
         ok,
-        undefined,
+        selectedZone.trim() || undefined,
         (pct) => {
           const elapsed = (Date.now() - uploadStartedAt.current) / 1000;
           let eta: number | null = null;
@@ -239,8 +253,45 @@ export default function PhotographerUploadPage() {
 
         <section
           aria-label="Khu vực chọn và tải ảnh"
-          className="rounded-2xl border border-border bg-card p-4 shadow-sm"
+          className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-sm"
         >
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <MapPin className="size-4 text-cyan-600 dark:text-cyan-400" />
+              <span className="font-bold text-foreground">
+                Vị trí chụp / Checkpoint gắn cho lô ảnh này:
+              </span>
+            </div>
+            {stations.length > 0 ? (
+              <select
+                value={selectedZone}
+                disabled={busy}
+                aria-label="Chọn vị trí chụp được phân công"
+                onChange={(e) => setSelectedZone(e.target.value)}
+                className="min-h-8 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground outline-none focus:border-cyan-500"
+              >
+                {stations.map((st, idx) => (
+                  <option
+                    key={`${st.stationId}-${st.stationLabel}-${idx}`}
+                    value={st.stationLabel}
+                  >
+                    {st.stationLabel}
+                  </option>
+                ))}
+                <option value="">Không gắn vị trí cụ thể</option>
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={selectedZone}
+                disabled={busy}
+                onChange={(e) => setSelectedZone(e.target.value)}
+                placeholder="Tuỳ chọn: Vạch đích, KM 5, Trạm nước..."
+                className="min-h-8 w-64 max-w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground outline-none focus:border-cyan-500"
+              />
+            )}
+          </div>
+
           <div
             onDragOver={(e) => {
               e.preventDefault();

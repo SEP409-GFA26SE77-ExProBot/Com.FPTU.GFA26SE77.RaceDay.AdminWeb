@@ -170,6 +170,7 @@ export type StaffAssignmentDto = {
   eventName: string;
   role: string;
   status: string;
+  distanceId?: string | null;
   stationId?: string | null;
   stationLabel?: string | null;
   stations?: StaffStationItemDto[];

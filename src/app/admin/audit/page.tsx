@@ -93,6 +93,8 @@ function actionLabel(action: string) {
     PhotoDisputeApproved: "Duyệt khiếu nại ảnh",
     PhotoDisputeRejected: "Từ chối khiếu nại ảnh",
     PhotoRemovedOnRequest: "Gỡ ảnh theo yêu cầu VĐV",
+    PhotoOcrConfigUpdated: "Cập nhật cấu hình AI Photo OCR",
+    PhotoOcrConfigReset: "Khôi phục cấu hình AI Photo OCR mặc định",
     RegistrationCreated: "Đăng ký giải",
     RegistrationConfirmed: "Xác nhận đăng ký",
     RegistrationRejected: "Từ chối đăng ký",

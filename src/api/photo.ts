@@ -192,6 +192,20 @@ export type PhotoReasonCountDto = {
   count: number;
 };
 
+export type PhotoTimingSampleDto = {
+  photoId: string;
+  fileName?: string | null;
+  status: string;
+  isPublished: boolean;
+  bibs: string[];
+  avgTagConfidence?: number | null;
+  createdAtUtc: string;
+  ocrStartedAtUtc?: string | null;
+  ocrCompletedAtUtc?: string | null;
+  durationSeconds: number;
+  timingSource: "measured_ocr" | "legacy_updated_minus_created" | string;
+};
+
 export type PhotoAnalyticsDto = {
   totalPhotos: number;
   pending: number;
@@ -232,6 +246,21 @@ export type PhotoAnalyticsDto = {
   selectedDate?: string | null;
   zoneBreakdown: PhotoZoneStatDto[];
   topDiscardReasons: PhotoReasonCountDto[];
+  timingSampleCount?: number;
+  measuredTimingSampleCount?: number;
+  totalProcessingSeconds?: number;
+  minProcessingSeconds?: number;
+  maxProcessingSeconds?: number;
+  totalOcrConfidenceSum?: number;
+  weightModel?: number;
+  weightMatch?: number;
+  matchAutoMin?: number;
+  matchReviewMin?: number;
+  matchBoostMax?: number;
+  ambiguousPenalty?: number;
+  ambiguousDelta?: number;
+  reportSoftCap?: number;
+  recentProcessedSamples?: PhotoTimingSampleDto[];
 };
 
 export type PhotoDisputeDto = {

@@ -723,29 +723,41 @@ function PhotographerPublishInner() {
                     <label className="block text-xs font-bold uppercase tracking-wide text-muted-foreground">
                       Chỉnh sửa nhanh BIB (nhiều BIB cách nhau dấu phẩy)
                     </label>
-                    <div className="mt-1.5 flex gap-2">
-                      <Input
-                        value={bibDraft}
-                        onChange={(e) => setBibDraft(e.target.value)}
-                        placeholder="A0020, A0025"
-                        disabled={savingBib}
-                        className="font-mono text-sm"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={savingBib || !bibDraft.trim()}
-                        onClick={() => void savePreviewBib()}
-                        className="shrink-0"
-                      >
-                        {savingBib ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Save className="size-4" />
-                        )}
-                        Lưu BIB
-                      </Button>
-                    </div>
+                    {preview.isPublished ? (
+                      <div className="mt-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                        <p className="font-bold">
+                          Đã khóa sửa trực tiếp trên ảnh đang công khai
+                        </p>
+                        <p className="mt-0.5 opacity-90">
+                          Để tránh thay đổi đột ngột ảnh VĐV đang tra cứu trên thư viện công khai, vui lòng bấm{" "}
+                          <strong>«Gỡ khỏi thư viện công khai»</strong> bên dưới trước khi chỉnh sửa lại số BIB.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 flex gap-2">
+                        <Input
+                          value={bibDraft}
+                          onChange={(e) => setBibDraft(e.target.value)}
+                          placeholder="A0020, A0025"
+                          disabled={savingBib}
+                          className="font-mono text-sm"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={savingBib || !bibDraft.trim()}
+                          onClick={() => void savePreviewBib()}
+                          className="shrink-0"
+                        >
+                          {savingBib ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Save className="size-4" />
+                          )}
+                          Lưu BIB
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-4">
