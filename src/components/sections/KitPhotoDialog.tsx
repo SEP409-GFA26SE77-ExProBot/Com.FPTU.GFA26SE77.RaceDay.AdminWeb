@@ -8,12 +8,11 @@ import { getApiErrorMessage } from "@/lib/error";
 export default function KitPhotoDialog({ runner, onClose, onConfirm }: {
   runner: { fullName: string; bibNumber?: string | null };
   onClose: () => void;
-  onConfirm: (photo: Blob, reason: string) => Promise<void>;
+  onConfirm: (photo: Blob) => Promise<void>;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
-  const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -81,7 +80,7 @@ export default function KitPhotoDialog({ runner, onClose, onConfirm }: {
     setSending(true);
     setError("");
     try {
-      await onConfirm(photo.blob, reason.trim());
+      await onConfirm(photo.blob);
       onClose();
     } catch (err) {
       setError(getApiErrorMessage(err, "Chưa xác nhận được nhận kit. Hãy gửi lại ảnh."));
@@ -113,10 +112,6 @@ export default function KitPhotoDialog({ runner, onClose, onConfirm }: {
             onLoadedData={() => setCameraReady(true)} className="aspect-video w-full rounded-md bg-black object-contain" />
         )}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        <label className="text-sm">Lý do phát ngoài giờ (nếu có)
-          <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} disabled={sending}
-            className="mt-1 block w-full rounded border bg-card p-2" />
-        </label>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={sending}>Hủy</Button>
           {photo ? <Button type="button" variant="outline" onClick={retryCamera} disabled={sending}>Chụp lại</Button>
