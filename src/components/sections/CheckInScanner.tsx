@@ -43,6 +43,9 @@ import {
 import { getApiErrorMessage } from "@/lib/error";
 import { useStaffEvent } from "@/context/StaffEventContext";
 
+/** Cùng một QR còn trong khung hình thì chỉ xử lý một lần. */
+const SAME_QR_MS = 4000;
+
 type CheckInPayload = Pick<CheckInRequest, "bib" | "qrPayload" | "idNumber">;
 type KitTarget = Pick<CheckInListItem, "registrationId" | "fullName" | "bibNumber">;
 
@@ -85,13 +88,15 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [last, setLast] = useState<CheckInResult | null>(null);
+  const [last, setLast] = useState<(CheckInResult & { idNumber?: string | null }) | null>(null);
   const [list, setList] = useState<CheckInListItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listFilter, setListFilter] = useState<"all" | "in" | "out" | "nokit">("all");
   const [online, setOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const cooldownRef = useRef(false);
+  /** QR vừa đọc: camera đọc lại liên tục khi vé còn trong khung hình, bỏ qua để không gửi lặp. */
+  const lastScanRef = useRef({ raw: "", at: 0 });
   const requestBusyRef = useRef(false);
   const pendingRef = useRef(false);
   const previewPanelRef = useRef<HTMLElement>(null);
@@ -245,6 +250,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       requestBusyRef.current = true;
       setBusy(true);
       setError(null);
+      // Quét QR vé thì check-in luôn; tra CCCD/BIB vẫn phải đối chiếu rồi bấm xác nhận.
+      const direct = !verified && !!payload.qrPayload;
+      let runner = preview?.data;
       try {
         if (!verified) {
           const request = { eventId: eventId.trim(), ...payload };
@@ -259,12 +267,15 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             data = previewOfflineCheckIn(request);
             setOnline(false);
           }
+          runner = data;
           setLast(null);
-          setPreview({ data, payload });
-          pendingRef.current = true;
-          return;
+          if (!direct || data.canConfirmPresence === false) {
+            setPreview({ data, payload });
+            pendingRef.current = true;
+            return;
+          }
         }
-        if (preview?.data.requiresTicketClaim && !navigator.onLine) throw new Error("Vé nhận qua email cần kết nối mạng để check-in.");
+        if (runner?.requiresTicketClaim && !navigator.onLine) throw new Error("Vé nhận qua email cần kết nối mạng để check-in.");
         if (!navigator.onLine) {
           const result = offlineCheckIn({
             eventId: eventId.trim(),
@@ -285,12 +296,12 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             qrPayload: payload.qrPayload,
             idNumber: payload.idNumber,
           });
-          setLast(result);
+          setLast({ ...result, idNumber: runner?.idNumber });
           setPreview(null);
           pendingRef.current = false;
           await loadList(eventId);
         } catch (e) {
-          if ((preview?.data.requiresTicketClaim || payload.idNumber) && isProbablyOffline(e)) {
+          if ((runner?.requiresTicketClaim || payload.idNumber) && isProbablyOffline(e)) {
             setOnline(false);
             throw new Error("Vé này cần kết nối mạng để check-in.");
           }
@@ -331,7 +342,15 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
     (detected: { rawValue?: string }[]) => {
       if (selectedGroupId || photoTarget) return;
       const raw = detected?.[0]?.rawValue?.trim();
-      if (!raw) return;
+      if (!raw || requestBusyRef.current) return;
+      const now = Date.now();
+      const repeated = raw === lastScanRef.current.raw && now - lastScanRef.current.at < SAME_QR_MS;
+      if (repeated) {
+        lastScanRef.current.at = now;
+        return;
+      }
+      if (cooldownRef.current) return;
+      lastScanRef.current = { raw, at: now };
       if (raw === "[object Object]") {
         setError(
           "QR vé lỗi. VĐV mở lại vé trong «Đăng ký của tôi», hoặc tra CCCD ở tab «Ghi thủ công»."
@@ -592,10 +611,10 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               <div
                 className={`flex shrink-0 items-center gap-2.5 rounded-lg border px-2.5 py-2 ${
                   last.alreadyCheckedIn
-                    ? "border-amber-200 bg-amber-50"
+                    ? "border-amber-200 bg-amber-50 [.dark_&]:border-amber-800 [.dark_&]:bg-amber-950"
                     : last.status === "pending_sync"
-                      ? "border-sky-200 bg-sky-50"
-                      : "border-emerald-200 bg-emerald-50"
+                      ? "border-sky-200 bg-sky-50 [.dark_&]:border-sky-800 [.dark_&]:bg-sky-950"
+                      : "border-emerald-200 bg-emerald-50 [.dark_&]:border-emerald-800 [.dark_&]:bg-emerald-950"
                 }`}
               >
                 <CheckCircle2
@@ -621,6 +640,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     {last.distanceLabel ? ` · ${last.distanceLabel}` : ""} ·{" "}
                     {formatDt(last.checkedInAtUtc)}
                   </p>
+                  {last.idNumber ? (
+                    <p className="text-[11px] font-semibold text-slate-800">CCCD {last.idNumber}</p>
+                  ) : null}
                   {last.status !== "pending_sync" ? (
                     <p className="text-[11px] font-semibold text-slate-800">
                       Phát: BIB {last.bibNumber}
@@ -701,12 +723,12 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     {checkedCount}/{list.length} đã check-in
                     {pendingCount > 0 ? ` · ${pendingCount} chờ sync` : ""}
                   </p>
-                  <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
+                  <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold">
                     {(
                       [
                         ["all", "Tất cả"],
-                        ["in", "Đã CI"],
-                        ["out", "Chưa"],
+                        ["out", "Chưa check-in"],
+                        ["in", "Đã check-in"],
                         ["nokit", "Chưa nhận kit"],
                       ] as const
                     ).map(([k, label]) => (
@@ -734,7 +756,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                     </div>
                   ) : filtered.length === 0 ? (
                     <p className="py-8 text-center text-xs text-slate-500">
-                      Chưa có VĐV confirmed trên giải này.
+                      {list.length ? "Không có VĐV nào trong mục này." : "Chưa có VĐV confirmed trên giải này."}
                     </p>
                   ) : (
                     <ul className="divide-y divide-slate-100">

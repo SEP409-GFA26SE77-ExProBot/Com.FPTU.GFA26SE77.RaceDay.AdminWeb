@@ -85,7 +85,7 @@ export type CheckInPreview = {
   fromCache?: boolean;
 };
 
-/** Tra cứu chỉ đọc; chỉ POST /check-in sau khi staff bấm Verify. */
+/** Tra cứu chỉ đọc; quét QR thì POST /check-in ngay sau đó, tra CCCD/BIB thì chờ staff bấm xác nhận. */
 export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPreview> {
   try {
     return (await api.post(`${EVENT_API}/check-in/preview`, body)) as CheckInPreview;
