@@ -206,15 +206,20 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   useEffect(() => {
     if (!eventId) return;
     let cancelled = false;
-    getKitPickup(eventId)
-      .then((info) => {
-        if (!cancelled) setKit(info);
-      })
-      .catch(() => {
-        /* Chỉ để hiển thị giờ nhận kit; check-in vẫn chạy được. */
-      });
+    const refreshKit = () => {
+      void getKitPickup(eventId)
+        .then((info) => {
+          if (!cancelled) setKit(info);
+        })
+        .catch(() => {
+          /* Chỉ để hiển thị giờ nhận kit; check-in vẫn chạy được. */
+        });
+    };
+    refreshKit();
+    window.addEventListener("focus", refreshKit);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", refreshKit);
     };
   }, [eventId]);
 
