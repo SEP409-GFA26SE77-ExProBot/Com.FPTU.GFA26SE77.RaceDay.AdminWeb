@@ -85,7 +85,7 @@ export type CheckInPreview = {
   fromCache?: boolean;
 };
 
-/** Tra cứu chỉ đọc; chỉ POST /check-in sau khi staff bấm Verify. */
+/** Tra cứu chỉ đọc; quét QR thì POST /check-in ngay sau đó, tra CCCD/BIB thì chờ staff bấm xác nhận. */
 export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPreview> {
   try {
     return (await api.post(`${EVENT_API}/check-in/preview`, body)) as CheckInPreview;
@@ -105,14 +105,9 @@ export type CheckInRequest = {
   qrPayload?: string;
   /** Số CCCD / giấy tờ VĐV khai khi đăng ký. Chỉ tra được khi online. */
   idNumber?: string;
-  /** Lý do phát kit ngoài giờ nhận kit (khi API trả code KIT_OUTSIDE_WINDOW). */
-  outsideWindowReason?: string;
   /** Giờ quét thật của lượt đồng bộ offline. */
   capturedAtUtc?: string;
 };
-
-/** API trả code này khi staff phát kit ngoài khung giờ mà chưa nhập lý do. */
-export const KIT_OUTSIDE_WINDOW = "KIT_OUTSIDE_WINDOW";
 
 export class CheckInError extends Error {
   constructor(message: string, public readonly code?: string) {
@@ -232,12 +227,9 @@ export type KitConfirmation = {
 };
 
 /** POST /api/v1/event/check-in/{registrationId}/kit?eventId= — bước 2 sau check-in. */
-export type KitHandover = { outsideWindowReason?: string };
-
-export async function confirmKitCollected(eventId: string, registrationId: string, photo: Blob, handover?: KitHandover): Promise<KitConfirmation> {
+export async function confirmKitCollected(eventId: string, registrationId: string, photo: Blob): Promise<KitConfirmation> {
   const form = new FormData();
   form.append("file", photo, "kit-photo.jpg");
-  if (handover?.outsideWindowReason) form.append("outsideWindowReason", handover.outsideWindowReason);
   return (await api.post(
     `${EVENT_API}/check-in/${encodeURIComponent(registrationId)}/kit/photo`,
     form,
