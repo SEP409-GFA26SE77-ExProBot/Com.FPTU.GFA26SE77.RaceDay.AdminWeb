@@ -224,7 +224,7 @@ function Roster({ eventId }: { eventId: string }) {
         </div>
       ) : (
         <>
-          <div aria-hidden="true" className="hidden grid-cols-[5.5rem_minmax(0,1fr)_9rem_10rem_11rem] gap-3 border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground md:grid">
+          <div aria-hidden="true" className="hidden grid-cols-[6.5rem_minmax(0,1fr)_9rem_10rem_11rem] gap-3 border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground md:grid">
             <span>BIB</span><span>Vận động viên</span><span>Đăng ký</span><span>Check-in</span><span className="text-right">Thao tác</span>
           </div>
           <ul>
@@ -258,15 +258,37 @@ function Roster({ eventId }: { eventId: string }) {
   );
 }
 
+/** Số BIB như tấm số đeo trên áo: số to đậm trong khung cam, bản lớn dùng ở đầu hồ sơ. */
+function Bib({ value, large }: { value: string | null | undefined; large?: boolean }) {
+  const bib = value?.trim();
+  if (!bib) {
+    return (
+      <span className={cn("text-xs text-muted-foreground", large && "shrink-0 rounded-lg border-2 border-dashed px-3 py-4")}>
+        Chưa có BIB
+      </span>
+    );
+  }
+  if (!large) {
+    return (
+      <span className="justify-self-start rounded-md border-2 border-orange-500 px-2 py-1 text-lg font-extrabold leading-none tabular-nums">
+        {bib}
+      </span>
+    );
+  }
+  return (
+    <p className="shrink-0 overflow-hidden rounded-lg border-2 border-orange-500 text-center text-foreground">
+      <span className="block bg-orange-700 px-3 py-0.5 text-xs font-bold tracking-widest text-white">BIB</span>
+      <span className="block px-3 py-1.5 text-3xl font-extrabold leading-none tabular-nums sm:text-4xl">{bib}</span>
+    </p>
+  );
+}
+
 function RosterRow({ runner, open }: { runner: StaffRegistration; open: (emergency: boolean) => void }) {
   const eligible = canLookup(runner);
   const medicalFlag = hasMedical(runner);
   return (
-    <li className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b px-4 py-3 text-sm last:border-b-0 hover:bg-muted/40 md:grid-cols-[5.5rem_minmax(0,1fr)_9rem_10rem_11rem]">
-      <span className={cn("font-mono text-base font-bold tabular-nums",
-        runner.bibNumber ? "text-sky-600 dark:text-sky-400" : "text-xs font-normal text-muted-foreground")}>
-        {runner.bibNumber || "Chưa có BIB"}
-      </span>
+    <li className="grid grid-cols-[5.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b px-4 py-3 text-sm last:border-b-0 hover:bg-muted/40 md:grid-cols-[6.5rem_minmax(0,1fr)_9rem_10rem_11rem]">
+      <Bib value={runner.bibNumber} />
       <div className="min-w-0">
         <button type="button" aria-haspopup="dialog" onClick={() => open(false)}
           className="max-w-full cursor-pointer truncate text-left font-semibold hover:text-sky-600 hover:underline hover:underline-offset-4 focus-visible:underline">
@@ -445,22 +467,22 @@ function Profile({ eventId, runner, emergency, close }: {
   const profile = data ?? runner;
   const gender = profile.gender?.toLowerCase();
   const medicalCodes = profile.medicalCodes?.filter((code) => code !== "none") ?? [];
-  const contact = data ? <Contact data={data} emergency={emergency} /> : null;
+  const contact = data ? <Contact data={data} /> : null;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent className="max-h-[90dvh] w-[95vw] max-w-2xl overflow-y-auto rounded-2xl text-foreground" lang="vi">
-        <div className="space-y-2 pr-6">
-          <DialogTitle className="text-xl">{data?.runnerName ?? runner.fullName}</DialogTitle>
-          <DialogDescription asChild>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
-                {profile.bibNumber ? "BIB " + profile.bibNumber : "Chưa có BIB"}
-              </span>
-              <span>· {data ? distanceText(data) : runner.distanceLabel || "Chưa có cự ly"}</span>
-              <StatusBadge status={profile.status} />
-              <CheckInBadge runner={runner} />
-            </div>
-          </DialogDescription>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pr-6">
+          <Bib value={profile.bibNumber} large />
+          <div className="min-w-0 flex-1 basis-52 space-y-2">
+            <DialogTitle className="text-xl">{data?.runnerName ?? runner.fullName}</DialogTitle>
+            <DialogDescription asChild>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span>{data ? distanceText(data) : runner.distanceLabel || "Chưa có cự ly"}</span>
+                <StatusBadge status={profile.status} />
+                <CheckInBadge runner={runner} />
+              </div>
+            </DialogDescription>
+          </div>
         </div>
         {!canLookup(runner) ? (
           <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{unavailable}</p>
@@ -474,7 +496,7 @@ function Profile({ eventId, runner, emergency, close }: {
         ) : !data && (
           <div role="status" className="space-y-2">
             <span className="sr-only">Đang tải hồ sơ và liên hệ khẩn cấp…</span>
-            <div className="h-28 animate-pulse rounded-xl bg-muted" />
+            <div className="h-15 animate-pulse rounded-xl bg-muted" />
           </div>
         )}
         {emergency && contact}
@@ -506,31 +528,30 @@ function Profile({ eventId, runner, emergency, close }: {
         <Details title="Áo thi đấu" fields={{
           "Cỡ áo": profile.shirtSize,
         }} />
-        {data && <Details title="Đăng ký và cam kết" fields={{
-          "Cam kết miễn trừ trách nhiệm": data.waiverAccepted ? "Đã đồng ý" : "Chưa đồng ý",
-          "Thời điểm đồng ý": time(data.waiverAcceptedAtUtc),
-          "Mã đăng ký": <code className="select-all text-xs">{data.registrationId}</code>,
-        }} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Contact({ data, emergency }: { data: EmergencyContact; emergency: boolean }) {
+function Contact({ data }: { data: EmergencyContact }) {
   const phone = data.emergencyContactPhone?.trim();
   return (
-    <section className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-center">
-      <h3 className="text-sm font-semibold text-rose-700 dark:text-rose-300">Liên hệ khẩn cấp</h3>
+    <section className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5">
+      <div className="min-w-0 flex-1 basis-40">
+        <h3 className="text-xs font-semibold text-rose-600 dark:text-rose-400">Liên hệ khẩn cấp</h3>
+        <p className="wrap-anywhere text-sm font-medium">
+          {data.emergencyContactName || "Chưa có tên người liên hệ"}
+          {data.emergencyContactRelationship && ` · ${data.emergencyContactRelationship}`}
+        </p>
+      </div>
       {phone ? (
-        <>
-          <p className={cn("my-2 cursor-text select-all break-all font-bold tabular-nums text-rose-700 dark:text-rose-300",
-            emergency ? "text-3xl sm:text-5xl" : "text-2xl")}>{phone}</p>
-          <Button asChild className="mb-3 bg-rose-600 text-white hover:bg-rose-700">
+        <div className="flex items-center gap-3">
+          <span className="cursor-text select-all text-lg font-bold tabular-nums">{phone}</span>
+          <Button asChild size="sm" className="bg-rose-600 text-white hover:bg-rose-700">
             <a href={telHref(phone)}><Phone aria-hidden="true" />Gọi ngay</a>
           </Button>
-        </>
-      ) : <p className="my-2 text-muted-foreground">Chưa có số điện thoại</p>}
-      <p className="text-sm">{data.emergencyContactName || "Chưa có tên người liên hệ"} · {data.emergencyContactRelationship || "Chưa cập nhật quan hệ"}</p>
+        </div>
+      ) : <p className="text-sm text-muted-foreground">Chưa có số điện thoại</p>}
     </section>
   );
 }
