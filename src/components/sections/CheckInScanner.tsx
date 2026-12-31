@@ -407,6 +407,13 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   }, [list, listFilter]);
 
   const checkedCount = list.filter((x) => x.checkedIn).length;
+  const windows = (kit?.distances ?? []).filter((d) => d.startedAtUtc || d.opensAtLocal);
+  // Mọi cự ly cùng khung chung thì chỉ hiện một dòng khung chung.
+  const distanceWindows = windows.some(
+    (d) => d.startedAtUtc || d.opensAtLocal !== kit?.opensAtLocal || d.closesAtLocal !== kit?.closesAtLocal
+  )
+    ? windows
+    : [];
   const shownError =
     error ??
     assignmentError ??
@@ -442,16 +449,29 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
         {kit?.opensAtLocal ? (
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
             <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
-            <span>
-              Giờ nhận kit: <strong className="text-slate-900">{formatKitTime(kit.opensAtLocal)} → {formatKitTime(kit.closesAtLocal)}</strong>
-              {kit.isDefault ? " (mặc định)" : ""}
-            </span>
+            {distanceWindows.length > 0 ? (
+              distanceWindows.map((d) => (
+                <span key={d.distanceId}>
+                  {d.name}:{" "}
+                  <strong className="text-slate-900">
+                    {d.startedAtUtc ? "đã xuất phát, ngừng check-in" : `${formatKitTime(d.opensAtLocal)} → ${formatKitTime(d.closesAtLocal)}`}
+                  </strong>
+                </span>
+              ))
+            ) : (
+              <span>
+                Giờ nhận kit: <strong className="text-slate-900">{formatKitTime(kit.opensAtLocal)} → {formatKitTime(kit.closesAtLocal)}</strong>
+                {kit.isDefault ? " (mặc định)" : ""}
+              </span>
+            )}
             {kit.location ? (
               <span className="inline-flex items-center gap-1">
                 <MapPin className="h-3.5 w-3.5 text-slate-500" aria-hidden /> {kit.location}
               </span>
             ) : null}
-            <span className="text-slate-500">Chỉ check-in và phát kit trong khung giờ này.</span>
+            <span className="text-slate-500">
+              Chỉ check-in và phát kit trong khung giờ {distanceWindows.length > 0 ? "của cự ly" : "này"}.
+            </span>
           </div>
         ) : null}
 

@@ -116,6 +116,16 @@ export class CheckInError extends Error {
   }
 }
 
+/** Khung giờ check-in của một cự ly. */
+export type DistanceCheckInWindow = {
+  distanceId: string;
+  name: string;
+  opensAtLocal: string | null;
+  closesAtLocal: string | null;
+  /** Cự ly đã xuất phát thì không nhận check-in nữa, kể cả khi khung giờ còn mở. */
+  startedAtUtc: string | null;
+};
+
 export type KitPickupInfo = {
   opensAtUtc: string | null;
   closesAtUtc: string | null;
@@ -124,6 +134,7 @@ export type KitPickupInfo = {
   closesAtLocal: string | null;
   location: string | null;
   isDefault: boolean;
+  distances?: DistanceCheckInWindow[];
 };
 
 /** GET /api/v1/event/{eventId}/kit-pickup — giờ & địa điểm nhận kit (staff Active được xem). */
