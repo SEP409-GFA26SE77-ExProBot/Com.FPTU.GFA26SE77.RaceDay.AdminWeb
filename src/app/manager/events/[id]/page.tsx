@@ -33,6 +33,7 @@ const EVENT_STATUS: Record<string, string> = {
   approved: "Sắp mở đăng ký",
   "registration-open": "Đang mở đăng ký",
   closed: "Đã đóng đăng ký",
+  "in-progress": "Đang chạy",
   completed: "Đã kết thúc",
   suspended: "Đình chỉ",
   rejected: "Bị từ chối",
