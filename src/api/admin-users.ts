@@ -33,3 +33,8 @@ export async function lockAdminUser(userId: string): Promise<void> {
 export async function unlockAdminUser(userId: string): Promise<void> {
   await api.post(`${BASE}/${userId}/unlock`);
 }
+
+/** Xoá ảnh giấy tờ tùy thân khi chủ tài khoản gửi yêu cầu (chỉ Admin). */
+export async function deleteUserIdentityPhoto(userId: string): Promise<void> {
+  await api.delete(`${BASE}/${userId}/identity-photo`);
+}

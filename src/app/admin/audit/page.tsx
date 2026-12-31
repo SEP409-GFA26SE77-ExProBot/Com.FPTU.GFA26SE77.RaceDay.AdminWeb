@@ -67,6 +67,8 @@ function actionLabel(action: string) {
     UserLocked: "Khóa user",
     UserUnlocked: "Mở khóa user",
     UserEmailVerified: "Xác thực email",
+    IdentityPhotoViewed: "Xem ảnh giấy tờ tùy thân",
+    IdentityPhotoDeleted: "Xoá ảnh giấy tờ tùy thân",
     PasswordReset: "Đặt lại mật khẩu",
     OrganizerRoleAssigned: "Gán role Organizer",
     RaceEventCreated: "Tạo giải",

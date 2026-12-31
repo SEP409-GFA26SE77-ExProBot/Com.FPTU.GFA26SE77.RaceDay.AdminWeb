@@ -18,6 +18,7 @@ import { RouteTab } from "@/context/ActiveTabContext";
 import ManualRecordPanel from "./ManualRecordPanel";
 import CheckInGroupDialog, { CheckInTicketType } from "./CheckInGroupDialog";
 import KitPhotoDialog from "./KitPhotoDialog";
+import IdentityPhotoViewer from "./IdentityPhotoViewer";
 import {
   checkInRegistration,
   previewCheckIn,
@@ -41,10 +42,17 @@ import {
   removePending,
 } from "@/lib/check-in-offline";
 import { getApiErrorMessage } from "@/lib/error";
+import { birthAndGender, identityCheck, type IdentityCheck } from "@/lib/identity-check";
 import { useStaffEvent } from "@/context/StaffEventContext";
 
 /** Cùng một QR còn trong khung hình thì chỉ xử lý một lần. */
 const SAME_QR_MS = 4000;
+
+const IDENTITY_TONE: Record<IdentityCheck["tone"], string> = {
+  match: "bg-emerald-50 text-emerald-900 [.dark_&]:bg-emerald-950 [.dark_&]:text-emerald-100",
+  warning: "bg-amber-50 text-amber-950 [.dark_&]:bg-amber-950 [.dark_&]:text-amber-100",
+  look: "bg-sky-50 text-sky-950 [.dark_&]:bg-sky-950 [.dark_&]:text-sky-100",
+};
 
 type CheckInPayload = Pick<CheckInRequest, "bib" | "qrPayload" | "idNumber">;
 type KitTarget = Pick<CheckInListItem, "registrationId" | "fullName" | "bibNumber">;
@@ -102,9 +110,15 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   const previewPanelRef = useRef<HTMLElement>(null);
   const [preview, setPreview] = useState<{ data: CheckInPreview; payload: CheckInPayload } | null>(null);
 
-  const cancelPreview = () => {
-    setPreview(null);
+  /** Vé vừa xử lý có thể còn trong khung hình khi camera chạy lại: không mở lại khung đối chiếu của vé đó. */
+  const closePreview = useCallback(() => {
+    lastScanRef.current.at = Date.now();
     pendingRef.current = false;
+    setPreview(null);
+  }, []);
+
+  const cancelPreview = () => {
+    closePreview();
     cooldownRef.current = false;
   };
 
@@ -250,10 +264,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
       requestBusyRef.current = true;
       setBusy(true);
       setError(null);
-      // Quét QR vé thì check-in luôn; tra CCCD/BIB vẫn phải đối chiếu rồi bấm xác nhận.
-      const direct = !verified && !!payload.qrPayload;
-      let runner = preview?.data;
+      const runner = preview?.data;
       try {
+        // Quét QR hay tra CCCD đều chỉ mở khung đối chiếu; bấm «Xác nhận check-in» mới ghi.
         if (!verified) {
           const request = { eventId: eventId.trim(), ...payload };
           let data: CheckInPreview;
@@ -267,13 +280,10 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             data = previewOfflineCheckIn(request);
             setOnline(false);
           }
-          runner = data;
           setLast(null);
-          if (!direct || data.canConfirmPresence === false) {
-            setPreview({ data, payload });
-            pendingRef.current = true;
-            return;
-          }
+          setPreview({ data, payload });
+          pendingRef.current = true;
+          return;
         }
         if (runner?.requiresTicketClaim && !navigator.onLine) throw new Error("Vé nhận qua email cần kết nối mạng để check-in.");
         if (!navigator.onLine) {
@@ -283,8 +293,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             qrPayload: payload.qrPayload,
           });
           setLast(result);
-          setPreview(null);
-          pendingRef.current = false;
+          closePreview();
           applyList(eventId, readCachedCheckInList(eventId));
           return;
         }
@@ -297,8 +306,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
             idNumber: payload.idNumber,
           });
           setLast({ ...result, idNumber: runner?.idNumber });
-          setPreview(null);
-          pendingRef.current = false;
+          closePreview();
           await loadList(eventId);
         } catch (e) {
           if ((runner?.requiresTicketClaim || payload.idNumber) && isProbablyOffline(e)) {
@@ -312,8 +320,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
               qrPayload: payload.qrPayload,
             });
             setLast(result);
-            setPreview(null);
-            pendingRef.current = false;
+            closePreview();
             applyList(eventId, readCachedCheckInList(eventId));
             setOnline(false);
             return;
@@ -335,7 +342,7 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
         }, 1600);
       }
     },
-    [eventId, loading, busy, loadList, applyList, preview]
+    [eventId, loading, busy, loadList, applyList, preview, closePreview]
   );
 
   const onScan = useCallback(
@@ -414,6 +421,12 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
   )
     ? windows
     : [];
+  /** Vé chưa có người nhận thì chưa check-in được, không cần đối chiếu giấy tờ. */
+  const identity =
+    preview && preview.data.canConfirmPresence !== false ? identityCheck(preview.data) : null;
+  const birth = preview ? birthAndGender(preview.data.dateOfBirth, preview.data.gender) : "";
+  const canConfirm =
+    preview && !preview.data.checkedIn && preview.data.canConfirmPresence !== false;
   const shownError =
     error ??
     assignmentError ??
@@ -591,7 +604,8 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                   {[
                     ["Họ tên", preview.data.fullName],
                     ["BIB", preview.data.bibNumber],
-                    ["CCCD", preview.data.idNumber || (preview.data.fromCache ? "Cần kết nối mạng để xem" : "Chưa cung cấp")],
+                    ...(birth ? [["Ngày sinh", birth]] : []),
+                    ["CCCD / hộ chiếu", preview.data.idNumber || (preview.data.fromCache ? "Cần kết nối mạng để xem" : "Chưa cung cấp")],
                     ["Cự ly", preview.data.distanceLabel || "Chưa cập nhật"],
                   ].map(([label, value]) => (
                     <div key={label} className="min-w-0">
@@ -602,11 +616,28 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                 </dl>
                 <CheckInTicketType ticket={preview.data} onOpenGroup={setSelectedGroupId} disabled={busy || !!kitBusy} />
                 {preview.data.fromCache ? (
-                  <p className="text-xs text-muted-foreground">Thông tin từ bộ nhớ máy. Chỉ lưu check-in chờ đồng bộ sau khi Verify.</p>
+                  <p className="text-xs text-muted-foreground">Thông tin từ bộ nhớ máy. Chỉ lưu check-in chờ đồng bộ sau khi bấm «Xác nhận check-in».</p>
                 ) : null}
                 {preview.data.requiresTicketClaim && !preview.data.canConfirmPresence && (
                   <p className="text-sm text-amber-700">VĐV cần nhận vé hợp lệ trước khi xác nhận có mặt.</p>
                 )}
+                {identity ? (
+                  <p role="status" className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${IDENTITY_TONE[identity.tone]}`}>
+                    {identity.tone === "match"
+                      ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                      : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+                    {identity.text}
+                  </p>
+                ) : null}
+                {identity?.photoLabel ? (
+                  <IdentityPhotoViewer
+                    key={preview.data.registrationId}
+                    registrationId={preview.data.registrationId}
+                    label={identity.photoLabel}
+                    title={`${identity.photoLabel.replace("Xem ảnh", "Ảnh")} của ${preview.data.fullName}`}
+                    description={[birth, preview.data.idNumber].filter(Boolean).join(" · ")}
+                  />
+                ) : null}
                 {preview.data.checkedIn && !preview.data.fromCache && !preview.data.kitCollectedAtUtc && (
                   <button type="button" onClick={() => openKitPhoto(preview.data)} disabled={busy || !!kitBusy}
                     className="rounded border px-4 py-2 text-sm font-semibold">Phát kit cho VĐV</button>
@@ -614,9 +645,9 @@ export default function CheckInScanner({ roleLabel }: { roleLabel: "Race-staff" 
                 <div className="flex flex-wrap justify-end gap-2">
                   <button type="button" onClick={cancelPreview} disabled={busy}
                     className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-orange-600 disabled:opacity-50">
-                    {preview.data.checkedIn ? "Đóng" : "Huỷ"}
+                    {canConfirm ? "Huỷ" : "Đóng"}
                   </button>
-                  {!preview.data.checkedIn && preview.data.canConfirmPresence !== false ? (
+                  {canConfirm ? (
                     <button type="button" onClick={() => void submit(preview.payload, true)} disabled={busy}
                       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 px-4 text-sm font-bold text-white hover:from-orange-600 hover:to-red-700 focus-visible:outline-2 focus-visible:outline-orange-600 disabled:opacity-50">
                       {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}

@@ -61,7 +61,7 @@ export default function ManualRecordPanel({ busy, disabled, onSubmit }: Props) {
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
         <span>
           Dùng khi VĐV không có QR. Đối chiếu CCCD với giấy tờ gốc trước khi phát kit. Bỏ qua khoảng trắng, dấu chấm,
-          gạch nối. Cần kết nối mạng. Thông tin hiện dưới camera; bấm «Verify check-in» để ghi nhận.
+          gạch nối. Cần kết nối mạng. Thông tin hiện dưới camera; bấm «Xác nhận check-in» để ghi nhận.
         </span>
       </p>
 

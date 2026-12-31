@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SectionHeader, Card, Badge, Button } from "@/components/ui";
 import { RouteTab } from "@/context/ActiveTabContext";
 import {
+  deleteUserIdentityPhoto,
   listAdminUsers,
   lockAdminUser,
   unlockAdminUser,
@@ -15,7 +16,7 @@ import {
 import { getApiErrorMessage } from "@/lib/error";
 import { useAuthStore } from "@/stores/auth-store";
 import { mapAppRole } from "@/lib/role";
-import { RefreshCw, ShieldOff, ShieldCheck } from "lucide-react";
+import { ImageOff, RefreshCw, ShieldOff, ShieldCheck } from "lucide-react";
 
 const C = "#8B5CF6";
 
@@ -150,6 +151,26 @@ export default function AdministratorUsersPage() {
     }
   };
 
+  /** Người dùng rút đồng ý hoặc yêu cầu xoá ảnh giấy tờ (Mục 11 của Điều khoản sử dụng). */
+  const onDeletePhoto = async (u: AdminUserDto) => {
+    const ok = window.confirm(
+      `Xoá ảnh giấy tờ tùy thân của ${u.email}? Ảnh không khôi phục được. Người này phải tải ảnh mới trước khi đăng ký giải hoặc lấy mã QR check-in.`
+    );
+    if (!ok) return;
+    setBusyId(u.id);
+    setError(null);
+    setToast(null);
+    try {
+      await deleteUserIdentityPhoto(u.id);
+      setToast(`Đã xoá ảnh giấy tờ của ${u.email}.`);
+      await load(page);
+    } catch (e) {
+      setError(getApiErrorMessage(e, "Xoá ảnh giấy tờ thất bại."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
@@ -257,36 +278,51 @@ export default function AdministratorUsersPage() {
                           : "—"}
                       </td>
                       <td className="px-3 py-2">
-                        {gate.ok ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={busyId === u.id}
-                            onClick={() => void onLockToggle(u)}
-                            className={locked ? "gap-1 text-white" : "gap-1"}
-                            variant={locked ? undefined : "outline"}
-                            style={locked ? { background: C } : undefined}
-                          >
-                            {locked ? (
-                              <>
-                                <ShieldCheck className="h-3.5 w-3.5" />
-                                Mở khóa
-                              </>
-                            ) : (
-                              <>
-                                <ShieldOff className="h-3.5 w-3.5" />
-                                Khóa
-                              </>
-                            )}
-                          </Button>
-                        ) : (
-                          <span
-                            className="text-xs text-muted-foreground"
-                            title={gate.reason}
-                          >
-                            —
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {gate.ok ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busyId === u.id}
+                              onClick={() => void onLockToggle(u)}
+                              className={locked ? "gap-1 text-white" : "gap-1"}
+                              variant={locked ? undefined : "outline"}
+                              style={locked ? { background: C } : undefined}
+                            >
+                              {locked ? (
+                                <>
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  Mở khóa
+                                </>
+                              ) : (
+                                <>
+                                  <ShieldOff className="h-3.5 w-3.5" />
+                                  Khóa
+                                </>
+                              )}
+                            </Button>
+                          ) : u.hasIdentityPhoto ? null : (
+                            <span
+                              className="text-xs text-muted-foreground"
+                              title={gate.reason}
+                            >
+                              —
+                            </span>
+                          )}
+                          {u.hasIdentityPhoto ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busyId === u.id}
+                              onClick={() => void onDeletePhoto(u)}
+                              className="gap-1"
+                            >
+                              <ImageOff className="h-3.5 w-3.5" />
+                              Xoá ảnh giấy tờ
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );

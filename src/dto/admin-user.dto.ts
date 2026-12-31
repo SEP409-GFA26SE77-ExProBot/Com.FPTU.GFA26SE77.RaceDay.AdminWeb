@@ -19,6 +19,8 @@ export interface AdminUserDto {
   updatedAt: string;
   avatarUrl?: string | null;
   idNumber?: string | null;
+  /** Người dùng đã tải ảnh giấy tờ tùy thân ở trang Hồ sơ. */
+  hasIdentityPhoto?: boolean;
 }
 
 export interface PagedUsersResult {

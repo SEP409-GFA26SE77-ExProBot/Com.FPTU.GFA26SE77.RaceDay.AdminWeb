@@ -82,10 +82,21 @@ export type CheckInPreview = {
   shirtType?: string | null;
   shirtSize?: string | null;
   shirtColor?: string | null;
+  /** "yyyy-MM-dd" */
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  /** Người giữ vé có ảnh giấy tờ trong hồ sơ, mở bằng getIdentityPhoto. */
+  hasIdentityPhoto?: boolean;
+  identityDocumentType?: "cccd" | "passport" | null;
+  isGuardianDocument?: boolean;
+  /** Ảnh CCCD đọc được QR nên BE đã so được với vé. */
+  identityQrRead?: boolean;
+  /** Ô trên vé khác với CCCD: fullName, dateOfBirth, gender, idNumber. */
+  identityMismatches?: string[] | null;
   fromCache?: boolean;
 };
 
-/** Tra cứu chỉ đọc; quét QR thì POST /check-in ngay sau đó, tra CCCD/BIB thì chờ staff bấm xác nhận. */
+/** Tra cứu chỉ đọc cho khung đối chiếu; staff bấm «Xác nhận check-in» mới POST /check-in. */
 export async function previewCheckIn(body: CheckInRequest): Promise<CheckInPreview> {
   try {
     return (await api.post(`${EVENT_API}/check-in/preview`, body)) as CheckInPreview;
@@ -253,6 +264,34 @@ export function getKitPhoto(registrationId: string, signal: AbortSignal) {
     `${EVENT_API}/registrations/${encodeURIComponent(registrationId)}/kit/photo`,
     { responseType: "blob", signal }
   );
+}
+
+/**
+ * GET /api/v1/event/registrations/{id}/identity-photo: ảnh giấy tờ của người giữ vé.
+ * Chỉ mở được trong giờ check-in của cự ly; BE ghi nhật ký mỗi lượt xem.
+ */
+export async function getIdentityPhoto(registrationId: string, signal?: AbortSignal): Promise<Blob> {
+  try {
+    return await api.get<Blob, Blob>(
+      `${EVENT_API}/registrations/${encodeURIComponent(registrationId)}/identity-photo`,
+      { responseType: "blob", signal }
+    );
+  } catch (e) {
+    const response = (e as { response?: { status: number; data?: Blob } }).response;
+    if (!response) throw new CheckInError("Không tải được ảnh vì mất kết nối. Hãy đóng rồi thử lại.");
+    if (response.status === 404) throw new CheckInError("Không có ảnh giấy tờ để xem. Hãy xem giấy tờ thật.");
+    // Ảnh tải dạng blob nên câu báo lỗi của BE cũng nằm trong blob.
+    const data = await Promise.resolve(response.data?.text())
+      .then((text) => JSON.parse(text ?? "") as { code?: string })
+      .catch(() => undefined);
+    throw new CheckInError(
+      getApiErrorMessage(
+        { response: { status: response.status, data } },
+        "Không tải được ảnh. Hãy đóng rồi thử lại."
+      ),
+      data?.code
+    );
+  }
 }
 
 /** GET /api/v1/event/check-ins?eventId= */
